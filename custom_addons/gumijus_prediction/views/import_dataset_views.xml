@@ -62,7 +62,7 @@
     <record id="action_import_log" model="ir.actions.act_window">
         <field name="name">Impor Berkas Data</field>
         <field name="res_model">gumijus.import.log</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Belum ada berkas yang diimpor</p>
             <p>Unggah berkas penjualan, stok/BoM, atau cuaca untuk divalidasi.</p>
@@ -116,6 +116,6 @@
     <record id="action_dataset" model="ir.actions.act_window">
         <field name="name">Pratinjau Dataset Terstruktur</field>
         <field name="res_model">gumijus.dataset</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 </odoo>

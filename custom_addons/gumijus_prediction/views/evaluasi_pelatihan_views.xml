@@ -69,7 +69,7 @@
     <record id="action_evaluasi" model="ir.actions.act_window">
         <field name="name">Evaluasi Akurasi Model</field>
         <field name="res_model">gumijus.evaluasi</field>
-        <field name="view_mode">list,graph,form</field>
+        <field name="view_mode">tree,graph,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Belum ada evaluasi akurasi</p>
             <p>Bandingkan hasil prediksi dengan stok aktual dan periksa WAPE per cabang.</p>
@@ -147,7 +147,7 @@
     <record id="action_pelatihan" model="ir.actions.act_window">
         <field name="name">Pelatihan Ulang Model</field>
         <field name="res_model">gumijus.pelatihan</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Belum ada riwayat pelatihan</p>
             <p>Muat dataset terbaru, lakukan split 80/20, dan simpan versi model.</p>
