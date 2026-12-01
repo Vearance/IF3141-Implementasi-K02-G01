@@ -14,6 +14,7 @@
                 <field name="variance" string="Variance" sum="Total Variance"/>
                 <field name="nilai_wape" string="WAPE (%)"/>
                 <field name="ambang_batas" string="Batas (%)"/>
+                <field name="perlu_retrain" invisible="1"/>
                 <field name="status_model" widget="badge"
                        decoration-danger="status_model == 'retrain'"
                        decoration-success="status_model == 'ok'"/>
