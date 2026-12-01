@@ -296,6 +296,9 @@ for wh_idx, wh in enumerate(warehouses):
             'curah_hujan': hujan,
             'sumber': 'Cuaca',
             'status_validasi': 'valid',
+            'status_proses': 'tergabung',
+            'is_merged': False,
+            'tanggal_proses': datetime(2026, 11, 6, 10, 0),
         }
         if weather:
             weather.write(weather_vals)
@@ -305,7 +308,8 @@ for wh_idx, wh in enumerate(warehouses):
             porsi = round((42 + menu_idx * 7) * branch_factor * weekday_factor + (day_idx % 4) * 2, 0)
             rec = env['gumijus.dataset'].search([
                 ('tanggal', '=', day), ('id_cabang', '=', wh.id),
-                ('id_bahan', '=', menu[code].product_variant_id.id), ('sumber', '=', 'Penjualan')
+                ('id_bahan', '=', menu[code].product_variant_id.id),
+                ('sumber', 'in', ['Penjualan', 'Gabungan'])
             ], limit=1)
             vals = {
                 'tanggal': day,
@@ -314,8 +318,11 @@ for wh_idx, wh in enumerate(warehouses):
                 'est_porsi_terjual': porsi,
                 'suhu': suhu,
                 'curah_hujan': hujan,
-                'sumber': 'Penjualan',
+                'sumber': 'Gabungan',
                 'status_validasi': 'valid',
+                'status_proses': 'tergabung',
+                'is_merged': True,
+                'tanggal_proses': datetime(2026, 11, 6, 10, 0),
             }
             if rec:
                 rec.write(vals)
@@ -326,13 +333,22 @@ for wh_idx, wh in enumerate(warehouses):
 def b64(text):
     return base64.b64encode(text.encode('utf-8')).decode('ascii')
 
-penjualan_header = 'tanggal,id_cabang,menu,jml_penjualan\n'
+penjualan_header = 'tanggal,id_cabang,id_menu,jumlah_terjual\n'
 penjualan_rows = '\n'.join('%s,%s,%s,%d' % (
     (date(2026, 11, 1) + timedelta(days=i)).isoformat(), 'TBI', 'Jus Mangga', 40 + i
 ) for i in range(12))
 valid_penjualan = penjualan_header + penjualan_rows + '\n'
 
 stok_bom_bad = 'id_bahan,stok\nMangga Harum Manis,120\nJeruk Peras,90\n'
+valid_stok_bom = 'id_bahan,kuantitas_per_porsi,stok\n' + '\n'.join(
+    '%s,%.2f,%.2f' % (name, qty, stok)
+    for name, qty, stok in [
+        ('Mangga Harum Manis', 0.20, 100),
+        ('Gula Cair', 0.03, 70),
+        ('Es Batu', 0.10, 120),
+        ('Cup Plastik 500 ml', 1.00, 2000),
+    ]
+) + '\n'
 valid_cuaca = 'tanggal,id_cabang,suhu,curah_hujan\n' + '\n'.join(
     '%s,TBI,%.1f,%.1f' % ((date(2026, 11, 1) + timedelta(days=i)).isoformat(), 26 + i * 0.2, [0, 3, 8][i % 3])
     for i in range(12)
@@ -347,8 +363,9 @@ import_specs = [
     ('Impor Penjualan November 2026', 'penjualan', wh_tubagus, 'penjualan_november_2026.csv', valid_penjualan, 'valid', 12, False),
     ('Impor Stok dan BoM Minggu 45', 'stok_bom', wh_tubagus, 'stok_bom_minggu45.csv', stok_bom_bad, 'ditolak', 0,
      "Kolom 'kuantitas_per_porsi' tidak ditemukan pada baris 1. Kolom wajib: 'id_bahan', 'kuantitas_per_porsi', 'stok'."),
+    ('Impor Stok dan BoM Minggu 46', 'stok_bom', wh_tubagus, 'stok_bom_minggu46.csv', valid_stok_bom, 'valid', 4, False),
     ('Impor Penjualan Harian Gegerkalong', 'penjualan', wh_geger, 'penjualan_harian_gegerkalong.csv', neg_penjualan, 'ditolak', 14,
-     "Kolom 'jml_penjualan' pada baris 14 bernilai negatif (-12.00)."),
+     "Kolom 'jumlah_terjual' pada baris 14 bernilai negatif (-12.00)."),
     ('Impor Cuaca BMKG November 2026', 'cuaca', wh_tubagus, 'cuaca_november_2026.csv', valid_cuaca, 'valid', 12, False),
 ]
 for name, jenis, wh, filename, content, status, jumlah, pesan in import_specs:
@@ -362,12 +379,47 @@ for name, jenis, wh, filename, content, status, jumlah, pesan in import_specs:
         'tanggal_impor': datetime(2026, 11, 6, 10, 0),
         'status': status,
         'jumlah_baris': jumlah,
+        'jumlah_baris_valid': jumlah if status == 'valid' else 0,
+        'jumlah_baris_ditolak': jumlah if status == 'ditolak' else 0,
+        'ringkasan': (
+            '%d baris valid dan siap diimpor.' % jumlah
+            if status == 'valid' else 'Berkas ditolak saat validasi.'
+        ),
         'pesan_galat': pesan,
     }
     if rec:
         rec.write(vals)
     else:
         env['gumijus.import.log'].create(vals)
+
+# ---------------------------------------------------------------- stok & BoM reference
+stok_bom_log = env['gumijus.import.log'].search(
+    [('name', '=', 'Impor Stok dan BoM Minggu 46')], limit=1)
+stok_bom_reference = [
+    ('BHN-001', 0.20, 100),
+    ('BHN-006', 0.03, 70),
+    ('BHN-007', 0.10, 120),
+    ('BHN-008', 1.00, 2000),
+]
+for code, qty, stok in stok_bom_reference:
+    product = raw[code].product_variant_id
+    rec = env['gumijus.stok.bom'].search([
+        ('id_cabang', '=', wh_tubagus.id),
+        ('id_bahan', '=', product.id),
+    ], limit=1)
+    vals = {
+        'import_id': stok_bom_log.id if stok_bom_log else False,
+        'id_cabang': wh_tubagus.id,
+        'id_bahan': product.id,
+        'kuantitas_per_porsi': qty,
+        'stok': stok,
+        'tanggal_impor': datetime(2026, 11, 6, 10, 0),
+        'status_validasi': 'valid',
+    }
+    if rec:
+        rec.write(vals)
+    else:
+        env['gumijus.stok.bom'].create(vals)
 
 # ---------------------------------------------------------------- predictions
 prediksi_map = {}

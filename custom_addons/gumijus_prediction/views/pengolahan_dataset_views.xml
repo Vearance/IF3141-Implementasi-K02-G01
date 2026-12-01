@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_pengolahan_dataset_form" model="ir.ui.view">
+        <field name="name">gumijus.pengolahan.dataset.form</field>
+        <field name="model">gumijus.pengolahan.dataset</field>
+        <field name="arch" type="xml">
+            <form string="Pengolahan &amp; Penggabungan Dataset">
+                <field name="state" invisible="1"/>
+                <group>
+                    <group>
+                        <field name="id_cabang" options="{'no_create': True}"/>
+                        <field name="tanggal_mulai"/>
+                        <field name="tanggal_selesai"/>
+                    </group>
+                    <group string="Hasil" invisible="state != 'done'">
+                        <field name="jumlah_diproses" readonly="1"/>
+                        <field name="jumlah_duplikat" readonly="1"/>
+                        <field name="jumlah_tergabung" readonly="1"/>
+                        <field name="jumlah_sebagian" readonly="1"/>
+                        <field name="jumlah_negatif" readonly="1"/>
+                    </group>
+                </group>
+                <div class="alert alert-info" role="alert" invisible="state == 'done'">
+                    Proses ini membersihkan nilai negatif, menghapus duplikat, lalu
+                    menggabungkan data penjualan dengan cuaca berdasarkan tanggal dan
+                    cabang. Data stok dan BoM tetap tersimpan sebagai referensi terpisah.
+                </div>
+                <group invisible="state != 'done'">
+                    <field name="hasil" nolabel="1" readonly="1"/>
+                </group>
+                <footer>
+                    <button name="action_proses" type="object"
+                            string="Proses &amp; Gabungkan" class="btn-primary"/>
+                    <button name="action_buka_pratinjau" type="object"
+                            string="Buka Pratinjau Dataset" invisible="state != 'done'"/>
+                    <button special="cancel" string="Tutup"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_pengolahan_dataset" model="ir.actions.act_window">
+        <field name="name">Pengolahan &amp; Penggabungan Dataset</field>
+        <field name="res_model">gumijus.pengolahan.dataset</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <record id="view_stok_bom_list" model="ir.ui.view">
+        <field name="name">gumijus.stok.bom.list</field>
+        <field name="model">gumijus.stok.bom</field>
+        <field name="arch" type="xml">
+            <tree string="Referensi Stok dan BoM" create="false" edit="false">
+                <field name="tanggal_impor"/>
+                <field name="id_cabang"/>
+                <field name="id_bahan"/>
+                <field name="kuantitas_per_porsi"/>
+                <field name="stok"/>
+                <field name="satuan"/>
+                <field name="status_validasi" widget="badge"
+                       decoration-success="status_validasi == 'valid'"
+                       decoration-danger="status_validasi == 'ditolak'"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_stok_bom_form" model="ir.ui.view">
+        <field name="name">gumijus.stok.bom.form</field>
+        <field name="model">gumijus.stok.bom</field>
+        <field name="arch" type="xml">
+            <form string="Referensi Stok dan BoM" create="false" edit="false">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="import_id"/>
+                            <field name="id_cabang"/>
+                            <field name="id_bahan"/>
+                        </group>
+                        <group>
+                            <field name="kuantitas_per_porsi"/>
+                            <field name="stok"/>
+                            <field name="satuan"/>
+                            <field name="tanggal_impor"/>
+                            <field name="status_validasi"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_stok_bom_search" model="ir.ui.view">
+        <field name="name">gumijus.stok.bom.search</field>
+        <field name="model">gumijus.stok.bom</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="id_bahan"/>
+                <field name="id_cabang"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_cabang" string="Cabang" context="{'group_by': 'id_cabang'}"/>
+                    <filter name="group_bahan" string="Bahan Baku" context="{'group_by': 'id_bahan'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_stok_bom" model="ir.actions.act_window">
+        <field name="name">Referensi Stok dan BoM</field>
+        <field name="res_model">gumijus.stok.bom</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_stok_bom_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Belum ada referensi stok dan BoM</p>
+            <p>Impor berkas stok dan BoM pada layar Impor Berkas Data. Berkas yang
+               valid akan tampil di sini sebagai referensi terpisah dari dataset
+               penjualan dan cuaca.</p>
+        </field>
+    </record>
+</odoo>
