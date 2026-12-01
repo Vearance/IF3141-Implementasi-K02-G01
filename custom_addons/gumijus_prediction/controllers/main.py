@@ -73,3 +73,15 @@ class GumijusExportController(http.Controller):
         if format == 'xlsx':
             return self._xlsx_response('rekomendasi_pengadaan_gumijus.xlsx', header, rows)
         return self._csv_response('rekomendasi_pengadaan_gumijus.csv', header, rows)
+
+    @http.route('/gumijus/template/<string:jenis>', type='http', auth='user', methods=['GET'])
+    def download_template(self, jenis, **kwargs):
+        templates = {
+            'penjualan': ['tanggal', 'id_cabang', 'id_menu', 'jumlah_terjual'],
+            'cuaca': ['tanggal', 'id_cabang', 'suhu', 'curah_hujan'],
+            'stok_bom': ['id_bahan', 'kuantitas_per_porsi', 'stok'],
+        }
+        header = templates.get(jenis)
+        if not header:
+            raise request.not_found()
+        return self._csv_response('template_%s.csv' % jenis, header, [])

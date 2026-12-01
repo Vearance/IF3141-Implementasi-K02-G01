@@ -10,9 +10,14 @@ access_rekap_pengembang,rekap pengembang,model_gumijus_rekap_stok,group_gumijus_
 access_import_pjo,import pjo,model_gumijus_import_log,group_gumijus_pjo,1,1,1,1
 access_import_pengembang,import pengembang,model_gumijus_import_log,group_gumijus_pengembang,1,1,1,1
 access_import_cofounder,import cofounder,model_gumijus_import_log,group_gumijus_cofounder,1,0,0,0
-access_dataset_pjo,dataset pjo,model_gumijus_dataset,group_gumijus_pjo,1,0,0,0
+access_dataset_pjo,dataset pjo,model_gumijus_dataset,group_gumijus_pjo,1,1,1,1
 access_dataset_pengembang,dataset pengembang,model_gumijus_dataset,group_gumijus_pengembang,1,1,1,1
 access_dataset_cofounder,dataset cofounder,model_gumijus_dataset,group_gumijus_cofounder,1,0,0,0
+access_stok_bom_pjo,stok bom pjo,model_gumijus_stok_bom,group_gumijus_pjo,1,1,1,0
+access_stok_bom_pengembang,stok bom pengembang,model_gumijus_stok_bom,group_gumijus_pengembang,1,1,1,1
+access_stok_bom_cofounder,stok bom cofounder,model_gumijus_stok_bom,group_gumijus_cofounder,1,0,0,0
+access_pengolahan_dataset_pjo,pengolahan dataset pjo,model_gumijus_pengolahan_dataset,group_gumijus_pjo,1,1,1,1
+access_pengolahan_dataset_pengembang,pengolahan dataset pengembang,model_gumijus_pengolahan_dataset,group_gumijus_pengembang,1,1,1,1
 access_prediksi_pjo,prediksi pjo,model_gumijus_prediksi,group_gumijus_pjo,1,1,1,1
 access_prediksi_pengembang,prediksi pengembang,model_gumijus_prediksi,group_gumijus_pengembang,1,0,0,0
 access_prediksi_cofounder,prediksi cofounder,model_gumijus_prediksi,group_gumijus_cofounder,1,0,0,0

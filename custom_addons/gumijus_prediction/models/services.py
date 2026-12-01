@@ -37,32 +37,71 @@ class GumijusServiceAgregasiData(models.AbstractModel):
         return {
             'status': log.status,
             'jumlah_baris': log.jumlah_baris,
+            'jumlah_baris_valid': log.jumlah_baris_valid,
+            'jumlah_baris_ditolak': log.jumlah_baris_ditolak,
             'pesan_galat': log.pesan_galat,
+        }
+
+    @api.model
+    def impor_berkas(self, import_log_id):
+        log = self.env['gumijus.import.log'].browse(import_log_id)
+        log.action_impor()
+        return {
+            'status': log.status,
+            'jumlah_baris': log.jumlah_baris,
+            'jumlah_baris_valid': log.jumlah_baris_valid,
+            'jumlah_baris_ditolak': log.jumlah_baris_ditolak,
+            'pesan_galat': log.pesan_galat,
+            'ringkasan': log.ringkasan,
         }
 
     @api.model
     def bersihkan_data(self, dataset_ids=None):
         domain = [('id', 'in', dataset_ids)] if dataset_ids else []
         rows = self.env['gumijus.dataset'].search(domain)
-        for row in rows:
-            if row.est_porsi_terjual < 0:
-                row.est_porsi_terjual = 0
-            if row.suhu < -50 or row.suhu > 60:
-                row.suhu = 0
-            if row.curah_hujan < 0:
-                row.curah_hujan = 0
-        return len(rows)
+        jumlah = self.env['gumijus.dataset']._bersihkan_rows(rows)
+        return {
+            'jumlah_diperiksa': len(rows),
+            'jumlah_dibersihkan': jumlah,
+        }
+
+    @api.model
+    def proses_dataset(self, cabang_id=False, tanggal_mulai=False, tanggal_selesai=False):
+        return self.env['gumijus.dataset']._proses_dataset(
+            cabang_id=cabang_id,
+            tanggal_mulai=tanggal_mulai,
+            tanggal_selesai=tanggal_selesai,
+        )
 
     @api.model
     def gabungkan_penjualan_dan_cuaca(self, cabang_id=False, tanggal_mulai=False, tanggal_selesai=False):
-        domain = [('sumber', 'in', ['Penjualan', 'Cuaca'])]
+        domain = []
         if cabang_id:
             domain.append(('id_cabang', '=', cabang_id))
         if tanggal_mulai:
             domain.append(('tanggal', '>=', tanggal_mulai))
         if tanggal_selesai:
             domain.append(('tanggal', '<=', tanggal_selesai))
-        rows = self.env['gumijus.dataset'].search(domain, order='tanggal, id_cabang')
+        merged = self.env['gumijus.dataset'].search(
+            domain + [('sumber', '=', 'Gabungan')],
+            order='tanggal, id_cabang, id_bahan')
+        if merged:
+            return [
+                {
+                    'tanggal': row.tanggal,
+                    'id_cabang': row.id_cabang.id,
+                    'cabang': row.id_cabang.name,
+                    'id_bahan': row.id_bahan.id if row.id_bahan else False,
+                    'menu': row.id_bahan.name if row.id_bahan else '',
+                    'jumlah_terjual': row.jumlah_terjual,
+                    'suhu': row.suhu,
+                    'curah_hujan': row.curah_hujan,
+                }
+                for row in merged
+            ]
+        rows = self.env['gumijus.dataset'].search(
+            domain + [('sumber', 'in', ['Penjualan', 'Cuaca'])],
+            order='tanggal, id_cabang')
         hasil = {}
         for row in rows:
             key = (row.tanggal, row.id_cabang.id)
@@ -88,7 +127,7 @@ class GumijusServicePrediksi(models.AbstractModel):
 
     @api.model
     def prediksi_penjualan(self, cabang_id=False, periode=False):
-        domain = []
+        domain = [('id_bahan', '!=', False)]
         if cabang_id:
             domain.append(('id_cabang', '=', cabang_id))
         if periode:
@@ -99,7 +138,18 @@ class GumijusServicePrediksi(models.AbstractModel):
                 domain += [('tanggal', '>=', awal), ('tanggal', '<', akhir)]
             except Exception:
                 pass
-        rows = self.env['gumijus.dataset'].search(domain)
+        merged = self.env['gumijus.dataset'].search(
+            domain + [('sumber', '=', 'Gabungan')])
+        penjualan = self.env['gumijus.dataset'].search(
+            domain + [('sumber', '=', 'Penjualan')])
+        merged_keys = {
+            (row.tanggal, row.id_cabang.id, row.id_bahan.id)
+            for row in merged if row.id_bahan
+        }
+        rows = list(merged) + [
+            row for row in penjualan
+            if (row.tanggal, row.id_cabang.id, row.id_bahan.id) not in merged_keys
+        ]
         per_menu = {}
         for row in rows:
             if not row.id_bahan:

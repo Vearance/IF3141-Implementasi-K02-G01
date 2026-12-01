@@ -61,6 +61,22 @@ Catatan:
 
 Modul utama Sistem Pengelolaan Persediaan dan Prediksi Kebutuhan Bahan Baku Gumijus berada di `custom_addons/gumijus_prediction`. Modul ini mencakup master bahan baku dan BoM, stok harian dan rekap per cabang, impor dataset penjualan/cuaca, prediksi dan rekomendasi pengadaan, dashboard, evaluasi akurasi, serta pelatihan ulang model.
 
+Alur impor dan pengolahan dataset (F-07/F-08):
+
+1. **Impor Berkas Data** menerima berkas `.csv` atau `.xlsx` untuk data penjualan, cuaca, serta stok dan BoM. Validasi menolak berkas dengan kolom wajib yang hilang, tanggal tidak valid, referensi cabang/menu yang tidak ditemukan, atau kuantitas negatif. Berkas yang ditolak tidak masuk ke dataset.
+2. **Pengolahan dan Penggabungan Dataset** membersihkan nilai tidak valid, menghapus duplikat, lalu menggabungkan penjualan dengan cuaca berdasarkan tanggal dan cabang.
+3. **Pratinjau Dataset** menampilkan dataset terstruktur yang siap dipakai proses prediksi. Data stok dan BoM tetap tersimpan sebagai referensi terpisah di menu **Referensi Stok dan BoM**.
+
+Kolom wajib:
+
+| Jenis berkas | Kolom |
+|---|---|
+| Penjualan | `tanggal`, `id_cabang`, `id_menu`, `jumlah_terjual` |
+| Cuaca | `tanggal`, `id_cabang`, `suhu`, `curah_hujan` |
+| Stok dan BoM | `id_bahan`, `kuantitas_per_porsi`, `stok` |
+
+Template CSV dapat diunduh dari tombol **Unduh Template** pada formulir impor.
+
 Pasang modul:
 
 ```bash
