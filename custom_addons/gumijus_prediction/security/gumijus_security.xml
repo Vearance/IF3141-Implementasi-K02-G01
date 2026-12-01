@@ -13,6 +13,7 @@
     <record id="group_gumijus_pjo" model="res.groups">
         <field name="name">Penanggung Jawab Operasional (JB-02)</field>
         <field name="category_id" ref="module_category_gumijus"/>
+        <field name="users" eval="[(4, ref('base.user_admin'))]"/>
     </record>
     <record id="group_gumijus_cofounder" model="res.groups">
         <field name="name">Co-founder (JB-01)</field>
@@ -21,6 +22,7 @@
     <record id="group_gumijus_pengembang" model="res.groups">
         <field name="name">Pengembang Model Prediksi (JB-05)</field>
         <field name="category_id" ref="module_category_gumijus"/>
+        <field name="users" eval="[(4, ref('base.user_admin'))]"/>
     </record>
 
     <record id="rule_stok_harian_cabang" model="ir.rule">

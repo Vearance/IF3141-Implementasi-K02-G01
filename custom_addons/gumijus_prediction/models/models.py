@@ -893,7 +893,7 @@ class GumijusPrediksi(models.Model):
             'type': 'ir.actions.act_window',
             'name': 'Rekomendasi Pengadaan',
             'res_model': 'gumijus.rekomendasi',
-            'view_mode': 'list,form',
+            'view_mode': 'tree,form',
             'domain': [('prediksi_id', '=', self.id)],
             'context': {'default_prediksi_id': self.id},
         }
