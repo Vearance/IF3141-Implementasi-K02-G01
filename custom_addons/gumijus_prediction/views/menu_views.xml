@@ -21,8 +21,14 @@
     <menuitem id="menu_import_log" name="Impor Berkas Data"
               parent="menu_gumijus_data" action="action_import_log" sequence="10"
               groups="group_gumijus_pjo,group_gumijus_pengembang"/>
+    <menuitem id="menu_pengolahan_dataset" name="Pengolahan dan Penggabungan Dataset"
+              parent="menu_gumijus_data" action="action_pengolahan_dataset" sequence="15"
+              groups="group_gumijus_pjo,group_gumijus_pengembang"/>
     <menuitem id="menu_dataset" name="Pratinjau Dataset"
               parent="menu_gumijus_data" action="action_dataset" sequence="20"
+              groups="group_gumijus_pjo,group_gumijus_pengembang"/>
+    <menuitem id="menu_stok_bom" name="Referensi Stok dan BoM"
+              parent="menu_gumijus_data" action="action_stok_bom" sequence="25"
               groups="group_gumijus_pjo,group_gumijus_pengembang"/>
     <menuitem id="menu_prediksi" name="Jalankan Prediksi"
               parent="menu_gumijus_data" action="action_prediksi" sequence="30"

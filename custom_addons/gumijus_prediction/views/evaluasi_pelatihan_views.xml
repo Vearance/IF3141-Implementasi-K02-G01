@@ -5,7 +5,8 @@
         <field name="model">gumijus.evaluasi</field>
         <field name="arch" type="xml">
             <tree string="Laporan Evaluasi Akurasi" create="false" edit="false"
-                  decoration-danger="perlu_retrain" decoration-success="not perlu_retrain">
+                  decoration-danger="status_model == 'retrain'"
+                  decoration-success="status_model == 'ok'">
                 <field name="periode_mulai" string="Mulai"/>
                 <field name="periode_selesai" string="Selesai"/>
                 <field name="id_cabang"/>
