@@ -1,6 +1,7 @@
 from datetime import date
 
 from odoo import api, models
+from odoo.exceptions import AccessError
 
 
 class GumijusServiceMasterDanStok(models.AbstractModel):
@@ -8,22 +9,164 @@ class GumijusServiceMasterDanStok(models.AbstractModel):
     _description = 'Layanan Master dan Stok'
 
     @api.model
+    def periksa_hak_akses(self, cabang_id=False, operasi='baca'):
+        """Verifikasi kewenangan peran dan isolasi cabang (QR-02, UC-02)."""
+        if self.env.su:
+            return True
+        user = self.env.user
+        is_pjo = user.has_group('gumijus_prediction.group_gumijus_pjo')
+        is_staf = user.has_group('gumijus_prediction.group_gumijus_staf')
+        is_cofounder = user.has_group('gumijus_prediction.group_gumijus_cofounder')
+        is_pengembang = user.has_group('gumijus_prediction.group_gumijus_pengembang')
+
+        if operasi == 'master':
+            if not is_pjo:
+                raise AccessError(
+                    'Akses ditolak: pengelolaan master bahan baku dan resep (BoM) '
+                    'hanya diizinkan bagi Penanggung Jawab Operasional (JB-02).')
+            return True
+
+        if operasi == 'hapus':
+            if not is_pjo:
+                raise AccessError(
+                    'Akses ditolak: penghapusan catatan stok harian hanya diizinkan '
+                    'bagi Penanggung Jawab Operasional (JB-02).')
+            return True
+
+        if operasi == 'tulis':
+            if is_pjo:
+                return True
+            if not is_staf:
+                raise AccessError(
+                    'Akses ditolak: pencatatan dan pembaruan stok harian hanya '
+                    'diizinkan bagi Staf Cabang (JB-04) atau Penanggung Jawab Operasional (JB-02).')
+            if not user.gumijus_cabang_id:
+                raise AccessError(
+                    'Akses ditolak: akun Staf Cabang belum memiliki penugasan Cabang Gumijus.')
+            if cabang_id and int(cabang_id) != user.gumijus_cabang_id.id:
+                raise AccessError(
+                    'Akses ditolak: Staf Cabang hanya berwenang mengelola stok pada '
+                    'cabang penugasannya (%s).' % user.gumijus_cabang_id.name)
+            return True
+
+        if operasi == 'rekap':
+            if is_pjo:
+                return True
+            if not is_staf:
+                raise AccessError(
+                    'Akses ditolak: laporan rekapitulasi dan ekspor stok cabang '
+                    'hanya diizinkan bagi Staf Cabang (JB-04) dan Penanggung Jawab Operasional (JB-02).')
+            if not user.gumijus_cabang_id:
+                raise AccessError(
+                    'Akses ditolak: akun Staf Cabang belum memiliki penugasan Cabang Gumijus.')
+            if cabang_id and int(cabang_id) != user.gumijus_cabang_id.id:
+                raise AccessError(
+                    'Akses ditolak: Staf Cabang hanya berwenang mengakses rekapitulasi '
+                    'cabangnya sendiri (%s).' % user.gumijus_cabang_id.name)
+            return True
+
+        # operasi == 'baca'
+        if is_pjo or is_cofounder or is_pengembang:
+            return True
+        if is_staf:
+            if not user.gumijus_cabang_id:
+                raise AccessError(
+                    'Akses ditolak: akun Staf Cabang belum memiliki penugasan Cabang Gumijus.')
+            if cabang_id and int(cabang_id) != user.gumijus_cabang_id.id:
+                raise AccessError(
+                    'Akses ditolak: Staf Cabang tidak dapat membaca data persediaan cabang lain.')
+            return True
+        raise AccessError(
+            'Akses ditolak: akun tidak memiliki peran yang berwenang pada sistem Gumijus.')
+
+    @api.model
+    def periksa_akses_data_pribadi(self):
+        """Batasi akses informasi kontak/identitas pribadi pemasok sesuai UU PDP (CR-02)."""
+        if self.env.su:
+            return True
+        user = self.env.user
+        if not (
+            user.has_group('gumijus_prediction.group_gumijus_pjo')
+            or user.has_group('gumijus_prediction.group_gumijus_cofounder')
+        ):
+            raise AccessError(
+                'Akses ditolak (CR-02): informasi identitas dan kontak pribadi pemasok '
+                'hanya dapat diakses oleh Co-founder (JB-01) dan Penanggung Jawab Operasional (JB-02).')
+        return True
+
+    @api.model
+    def ambil_kontak_pemasok(self, partner_id):
+        self.periksa_akses_data_pribadi()
+        partner = self.env['res.partner'].sudo().browse(int(partner_id))
+        return {
+            'id': partner.id,
+            'name': partner.name or '',
+            'phone': partner.phone or '',
+            'mobile': partner.mobile or '',
+            'email': partner.email or '',
+            'city': partner.city or '',
+        }
+
+    @api.model
     def kelola_bahan_baku(self, vals):
+        self.periksa_hak_akses(operasi='master')
         return self.env['product.template'].create(vals)
 
     @api.model
     def kelola_bom(self, vals):
+        self.periksa_hak_akses(operasi='master')
         return self.env['mrp.bom'].create(vals)
 
     @api.model
     def catat_mutasi_stok(self, vals):
+        cabang_id = vals.get('id_cabang') if isinstance(vals, dict) else False
+        self.periksa_hak_akses(cabang_id=cabang_id, operasi='tulis')
         return self.env['gumijus.stok.harian'].create(vals)
 
     @api.model
     def perbarui_stok_aktual(self, stok_id):
         stok = self.env['gumijus.stok.harian'].browse(stok_id)
-        stok.status_closing = 'closing'
+        self.periksa_hak_akses(cabang_id=stok.id_cabang.id, operasi='tulis')
+        if stok.status_closing != 'closing':
+            stok.action_closing()
         return stok.stok_aktual
+
+    @api.model
+    def susun_rekapitulasi(self, cabang_id=False, bahan_id=False):
+        self.periksa_hak_akses(cabang_id=cabang_id, operasi='rekap')
+        user = self.env.user
+        domain = []
+        if (
+            not self.env.su
+            and user.has_group('gumijus_prediction.group_gumijus_staf')
+            and not user.has_group('gumijus_prediction.group_gumijus_pjo')
+        ):
+            domain.append(('id_cabang', '=', user.gumijus_cabang_id.id))
+        elif cabang_id:
+            domain.append(('id_cabang', '=', int(cabang_id)))
+        if bahan_id:
+            domain.append(('id_bahan', '=', int(bahan_id)))
+        records = self.env['gumijus.rekap.stok'].search(
+            domain, order='id_cabang, id_bahan')
+        return [
+            {
+                'id': rec.id,
+                'id_cabang': rec.id_cabang.id,
+                'cabang': rec.id_cabang.name or '',
+                'id_bahan': rec.id_bahan.id,
+                'bahan': rec.id_bahan.name or '',
+                'saldo_awal_terakhir': rec.saldo_awal_terakhir,
+                'jml_masuk': rec.jml_masuk,
+                'jml_pakai': rec.jml_pakai,
+                'sisa_stok': rec.sisa_stok,
+                'satuan': rec.satuan.name or '',
+                'tanggal_terakhir': rec.tanggal_terakhir,
+                'jumlah_catatan': rec.jumlah_catatan,
+                'jumlah_closing': rec.jumlah_closing,
+                'status_stok': rec.status_stok,
+            }
+            for rec in records
+        ]
 
 
 class GumijusServiceAgregasiData(models.AbstractModel):
@@ -186,9 +329,29 @@ class GumijusServiceDashboard(models.AbstractModel):
     _description = 'Layanan Dashboard'
 
     @api.model
+    def periksa_hak_akses(self):
+        """Verifikasi hak akses dashboard dan hasil rekomendasi (UC-05, QR-02)."""
+        if self.env.su:
+            return True
+        user = self.env.user
+        if not (
+            user.has_group('gumijus_prediction.group_gumijus_pjo')
+            or user.has_group('gumijus_prediction.group_gumijus_cofounder')
+        ):
+            raise AccessError(
+                'Akses ditolak: dashboard estimasi kebutuhan dan rekomendasi pengadaan '
+                'hanya dapat diakses oleh Co-founder (JB-01) dan Penanggung Jawab Operasional (JB-02).')
+        return True
+
+    @api.model
     def _data(self, cabang_id=False, periode=False, bahan_id=False):
+        self.periksa_hak_akses()
         return self.env['gumijus.rekomendasi'].get_dashboard_data(
             cabang_id, periode, bahan_id)
+
+    @api.model
+    def susun_dashboard(self, cabang_id=False, periode=False, bahan_id=False):
+        return self._data(cabang_id=cabang_id, periode=periode, bahan_id=bahan_id)
 
     @api.model
     def tampilkan_estimasi(self, cabang_id=False, periode=False, bahan_id=False):

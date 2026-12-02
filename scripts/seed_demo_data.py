@@ -271,7 +271,7 @@ for wh_idx, wh in enumerate(warehouses):
                 'catatan': 'Closing harian cabang %s' % wh.name if day == date(2026, 11, 6) else False,
             }
             if rec:
-                rec.write(vals)
+                rec.with_context(gumijus_allow_closing_transition=True).write(vals)
             else:
                 env['gumijus.stok.harian'].create(vals)
 
@@ -564,6 +564,12 @@ def ensure_user(login, name, groups, cabang=False):
 
 ensure_user('staf_tubagus', 'Staf Cabang Tubagus Ismail (JB-04)',
             ['base.group_user', 'stock.group_stock_user', 'gumijus_prediction.group_gumijus_staf'], wh_tubagus)
+ensure_user('staf_sukajadi', 'Staf Cabang Sukajadi (JB-04)',
+            ['base.group_user', 'stock.group_stock_user', 'gumijus_prediction.group_gumijus_staf'], wh_sukajadi)
+ensure_user('staf_buahbatu', 'Staf Cabang Buah Batu (JB-04)',
+            ['base.group_user', 'stock.group_stock_user', 'gumijus_prediction.group_gumijus_staf'], wh_buah)
+ensure_user('staf_gegerkalong', 'Staf Cabang Gegerkalong (JB-04)',
+            ['base.group_user', 'stock.group_stock_user', 'gumijus_prediction.group_gumijus_staf'], wh_geger)
 ensure_user('pjo', 'Penanggung Jawab Operasional (JB-02)',
             ['base.group_user', 'stock.group_stock_manager', 'mrp.group_mrp_manager',
              'gumijus_prediction.group_gumijus_pjo'])

@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Layar Login Sistem Informasi Gumijus (F-01) -->
+    <template id="gumijus_login_page" inherit_id="web.login" name="Gumijus Login Branding">
+        <xpath expr="//form[hasclass('oe_login_form')]" position="attributes">
+            <attribute name="class" add="gjs-login-form" separator=" "/>
+        </xpath>
+        <xpath expr="//form[hasclass('oe_login_form')]/input[@name='csrf_token']" position="after">
+            <div class="gjs-login-banner text-center mb-3">
+                <span class="gjs-login-badge">GUMIJUS</span>
+                <h3 class="gjs-login-title">Sistem Informasi Gumijus</h3>
+                <p class="gjs-login-subtitle">
+                    Pengelolaan Persediaan dan Prediksi Kebutuhan Bahan Baku
+                </p>
+            </div>
+        </xpath>
+        <xpath expr="//form[hasclass('oe_login_form')]//label[@for='login']" position="replace">
+            <label for="login" class="form-label">Username atau Email</label>
+        </xpath>
+        <xpath expr="//form[hasclass('oe_login_form')]//input[@name='login']" position="attributes">
+            <attribute name="placeholder">Masukkan username pengguna</attribute>
+        </xpath>
+        <xpath expr="//form[hasclass('oe_login_form')]//label[@for='password']" position="replace">
+            <label for="password" class="form-label">Kata Sandi</label>
+        </xpath>
+        <xpath expr="//form[hasclass('oe_login_form')]//input[@name='password']" position="attributes">
+            <attribute name="placeholder">Masukkan kata sandi</attribute>
+        </xpath>
+        <xpath expr="//form[hasclass('oe_login_form')]//button[@type='submit']" position="replace">
+            <button type="submit" class="btn btn-primary gjs-login-submit">Masuk</button>
+        </xpath>
+        <xpath expr="//form[hasclass('oe_login_form')]" position="inside">
+            <div class="gjs-login-footer mt-3 pt-2 text-center">
+                <small>
+                    Akses data operasional dan hasil prediksi dibatasi berdasarkan kewenangan peran
+                    (JB-01, JB-02, JB-04, JB-05) serta cabang penugasan.
+                </small>
+            </div>
+        </xpath>
+    </template>
+
+    <!-- Konfigurasi Peran & Cabang Gumijus pada Form Pengguna (F-01: QR-02 & CR-02) -->
+    <record id="view_users_form_gumijus" model="ir.ui.view">
+        <field name="name">res.users.form.gumijus</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Akses Gumijus" name="gumijus_access">
+                    <group string="Penugasan Peran dan Cabang Operasional">
+                        <field name="peran_gumijus" readonly="1"/>
+                        <field name="gumijus_cabang_id" options="{'no_create': True}"/>
+                    </group>
+                    <div class="alert alert-info" role="alert">
+                        <strong>Kebijakan Akses &amp; Perlindungan Data (QR-02 &amp; CR-02):</strong>
+                        Staf Cabang (JB-04) wajib memiliki Cabang Gumijus agar hanya dapat mengakses
+                        persediaan cabangnya sendiri. Hasil prediksi dan dashboard hanya dapat diakses
+                        oleh Co-founder (JB-01) dan Penanggung Jawab Operasional (JB-02). Data kontak
+                        pribadi pemasok dilindungi dan tidak disertakan dalam ekspor berkas prediksi.
+                    </div>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Pembatasan Akses Window Actions per Peran (F-01: QR-02) -->
+    <record id="action_stok_harian" model="ir.actions.act_window">
+        <field name="groups_id" eval="[(6, 0, [ref('group_gumijus_staf'), ref('group_gumijus_pjo')])]"/>
+    </record>
+    <record id="action_rekap_stok" model="ir.actions.act_window">
+        <field name="groups_id" eval="[(6, 0, [ref('group_gumijus_staf'), ref('group_gumijus_pjo')])]"/>
+    </record>
+    <record id="action_import_log" model="ir.actions.act_window">
+        <field name="groups_id" eval="[(6, 0, [ref('group_gumijus_pjo'), ref('group_gumijus_pengembang')])]"/>
+    </record>
+    <record id="action_pengolahan_dataset" model="ir.actions.act_window">
+        <field name="groups_id" eval="[(6, 0, [ref('group_gumijus_pjo'), ref('group_gumijus_pengembang')])]"/>
+    </record>
+    <record id="action_dataset" model="ir.actions.act_window">
+        <field name="groups_id" eval="[(6, 0, [ref('group_gumijus_pjo'), ref('group_gumijus_pengembang')])]"/>
+    </record>
+    <record id="action_stok_bom" model="ir.actions.act_window">
+        <field name="groups_id" eval="[(6, 0, [ref('group_gumijus_pjo'), ref('group_gumijus_pengembang')])]"/>
+    </record>
+    <record id="action_prediksi" model="ir.actions.act_window">
+        <field name="groups_id" eval="[(6, 0, [ref('group_gumijus_pjo')])]"/>
+    </record>
+    <record id="action_rekomendasi" model="ir.actions.act_window">
+        <field name="groups_id" eval="[(6, 0, [ref('group_gumijus_pjo'), ref('group_gumijus_cofounder')])]"/>
+    </record>
+    <record id="action_evaluasi" model="ir.actions.act_window">
+        <field name="groups_id" eval="[(6, 0, [ref('group_gumijus_pjo'), ref('group_gumijus_cofounder'), ref('group_gumijus_pengembang')])]"/>
+    </record>
+    <record id="action_pelatihan" model="ir.actions.act_window">
+        <field name="groups_id" eval="[(6, 0, [ref('group_gumijus_pengembang')])]"/>
+    </record>
+</odoo>
