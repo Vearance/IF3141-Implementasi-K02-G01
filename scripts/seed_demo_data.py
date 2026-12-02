@@ -2,6 +2,7 @@ import base64
 import csv
 import io
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 # ---------------------------------------------------------------- company & language
 admin = env.ref('base.user_admin')
@@ -9,7 +10,11 @@ lang_code = 'id_ID' if env['res.lang'].search([('code', '=', 'id_ID'), ('active'
 admin.write({'lang': lang_code, 'password': 'admin'})
 idr = env.ref('base.IDR', raise_if_not_found=False)
 company = env.company
-company.write({'name': 'Gumijus'})
+logo_path = Path('/mnt/extras-addons/gumijus_prediction/static/src/img/gumijus_logo.png')
+company_vals = {'name': 'Gumijus'}
+if logo_path.exists():
+    company_vals['logo'] = base64.b64encode(logo_path.read_bytes()).decode('ascii')
+company.write(company_vals)
 if idr and company.currency_id != idr:
     try:
         company.write({'currency_id': idr.id})

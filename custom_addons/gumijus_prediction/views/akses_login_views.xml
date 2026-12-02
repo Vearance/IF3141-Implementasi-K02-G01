@@ -1,24 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Layar Login Sistem Informasi Gumijus (F-01) -->
-    <template id="gumijus_login_page" inherit_id="web.login" name="Gumijus Login Branding">
+    <!-- Tata Letak & Halaman Login Sistem Informasi Gumijus (F-01) -->
+    <template id="gumijus_login_layout" inherit_id="web.login_layout" name="Gumijus Login Layout">
+        <xpath expr="//div[hasclass('container')]" position="replace">
+            <div class="gjs-login-shell">
+                <div class="gjs-login-card o_database_list">
+                    <div class="gjs-login-brand">
+                        <img src="/gumijus_prediction/static/src/img/gumijus_logo.png"
+                             alt="Gumijus" class="gjs-login-logo"/>
+                        <h1 class="gjs-login-title">Sistem Informasi Gumijus</h1>
+                        <p class="gjs-login-subtitle">
+                            Pengelolaan Persediaan dan Prediksi Kebutuhan Bahan Baku
+                        </p>
+                    </div>
+                    <t t-out="0"/>
+                </div>
+                <div class="gjs-login-meta" t-if="not disable_footer">
+                    <span>Gumijus Internal Portal</span>
+                    <t t-if="not disable_database_manager">
+                        <span class="gjs-meta-dot" aria-hidden="true">·</span>
+                        <a href="/web/database/manager">Kelola Database</a>
+                    </t>
+                </div>
+            </div>
+        </xpath>
+    </template>
+
+    <template id="gumijus_login_page" inherit_id="web.login" name="Gumijus Login Form">
         <xpath expr="//form[hasclass('oe_login_form')]" position="attributes">
             <attribute name="class" add="gjs-login-form" separator=" "/>
-        </xpath>
-        <xpath expr="//form[hasclass('oe_login_form')]/input[@name='csrf_token']" position="after">
-            <div class="gjs-login-banner text-center mb-3">
-                <span class="gjs-login-badge">GUMIJUS</span>
-                <h3 class="gjs-login-title">Sistem Informasi Gumijus</h3>
-                <p class="gjs-login-subtitle">
-                    Pengelolaan Persediaan dan Prediksi Kebutuhan Bahan Baku
-                </p>
-            </div>
         </xpath>
         <xpath expr="//form[hasclass('oe_login_form')]//label[@for='login']" position="replace">
             <label for="login" class="form-label">Username atau Email</label>
         </xpath>
         <xpath expr="//form[hasclass('oe_login_form')]//input[@name='login']" position="attributes">
-            <attribute name="placeholder">Masukkan username pengguna</attribute>
+            <attribute name="placeholder">Contoh: pjo atau staf_tubagus</attribute>
         </xpath>
         <xpath expr="//form[hasclass('oe_login_form')]//label[@for='password']" position="replace">
             <label for="password" class="form-label">Kata Sandi</label>
@@ -28,14 +44,6 @@
         </xpath>
         <xpath expr="//form[hasclass('oe_login_form')]//button[@type='submit']" position="replace">
             <button type="submit" class="btn btn-primary gjs-login-submit">Masuk</button>
-        </xpath>
-        <xpath expr="//form[hasclass('oe_login_form')]" position="inside">
-            <div class="gjs-login-footer mt-3 pt-2 text-center">
-                <small>
-                    Akses data operasional dan hasil prediksi dibatasi berdasarkan kewenangan peran
-                    (JB-01, JB-02, JB-04, JB-05) serta cabang penugasan.
-                </small>
-            </div>
         </xpath>
     </template>
 

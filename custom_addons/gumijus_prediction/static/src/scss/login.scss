@@ -1,53 +1,168 @@
+body:has(.gjs-login-shell) {
+    background-color: #f5f6f8 !important;
+}
+
+.gjs-login-shell {
+    min-height: 100dvh;
+    width: 100%;
+    background-color: #f5f6f8;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 32px 20px;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+}
+
+.gjs-login-card {
+    width: 100%;
+    max-width: 408px;
+    background-color: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 14px;
+    padding: 36px 34px 32px;
+    box-shadow:
+        0 1px 2px rgba(15, 23, 42, 0.04),
+        0 12px 28px -8px rgba(15, 23, 42, 0.07);
+}
+
+.gjs-login-brand {
+    margin-bottom: 26px;
+}
+
+.gjs-login-logo {
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
+    display: block;
+    object-fit: cover;
+    margin-bottom: 18px;
+    box-shadow: 0 2px 6px rgba(244, 123, 32, 0.22);
+}
+
+.gjs-login-title {
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.3;
+    color: #111827;
+    margin: 0 0 5px;
+}
+
+.gjs-login-subtitle {
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: #6b7280;
+    margin: 0;
+}
+
 .gjs-login-form {
-    border-top: 4px solid #2e7d32;
-    border-radius: 12px;
-    padding-top: 16px;
-
-    .gjs-login-banner {
-        border-bottom: 1px solid #e0e7e9;
-        padding-bottom: 12px;
+    .mb-3 {
+        margin-bottom: 16px !important;
     }
 
-    .gjs-login-badge {
-        display: inline-block;
-        background: #e8f5e9;
-        color: #1b5e20;
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        padding: 4px 10px;
-        border-radius: 999px;
-        margin-bottom: 8px;
+    .form-label,
+    .col-form-label {
+        font-size: 13px;
+        font-weight: 500;
+        color: #374151;
+        margin-bottom: 6px;
     }
 
-    .gjs-login-title {
-        font-size: 20px;
-        font-weight: 700;
-        color: #1b5e20;
-        margin: 0 0 4px;
-    }
+    .form-control {
+        height: 42px;
+        padding: 9px 13px;
+        font-size: 14px;
+        color: #111827;
+        background-color: #ffffff;
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+        box-shadow: none;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
 
-    .gjs-login-subtitle {
-        font-size: 12.5px;
-        color: #546e7a;
-        margin: 0;
-    }
+        &::placeholder {
+            color: #9ca3af;
+        }
 
-    .gjs-login-submit {
-        background-color: #2e7d32;
-        border-color: #2e7d32;
-        font-weight: 600;
-
-        &:hover,
         &:focus {
-            background-color: #1b5e20;
-            border-color: #1b5e20;
+            border-color: #ef6c00;
+            box-shadow: 0 0 0 3px rgba(239, 108, 0, 0.14);
+            outline: none;
         }
     }
 
-    .gjs-login-footer {
-        border-top: 1px dashed #cfd8dc;
-        color: #607d8b;
-        line-height: 1.4;
+    .alert {
+        font-size: 13px;
+        line-height: 1.45;
+        padding: 10px 12px;
+        border-radius: 8px;
+        margin-top: 4px;
+        margin-bottom: 14px;
+    }
+
+    .alert-danger {
+        background-color: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #b91c1c;
+    }
+
+    .oe_login_buttons {
+        padding-top: 6px !important;
+        margin-bottom: 0 !important;
+
+        // Sembunyikan tautan pendaftaran publik bawaan auth_signup pada sistem internal
+        .justify-content-between {
+            display: none !important;
+        }
+    }
+
+    .gjs-login-submit {
+        height: 42px;
+        font-size: 14px;
+        font-weight: 600;
+        color: #ffffff;
+        background-color: #ef6c00;
+        border: 1px solid #ef6c00;
+        border-radius: 8px;
+        box-shadow: 0 1px 2px rgba(239, 108, 0, 0.2);
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+
+        &:hover,
+        &:focus {
+            background-color: #dc5f00;
+            border-color: #dc5f00;
+            color: #ffffff;
+        }
+
+        &:active {
+            background-color: #c65300 !important;
+            border-color: #c65300 !important;
+        }
+    }
+}
+
+.gjs-login-meta {
+    margin-top: 18px;
+    font-size: 12px;
+    color: #9ca3af;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    a {
+        color: #6b7280;
+        text-decoration: none;
+        transition: color 0.15s ease;
+
+        &:hover {
+            color: #111827;
+            text-decoration: underline;
+        }
+    }
+}
+
+@media (max-width: 480px) {
+    .gjs-login-card {
+        padding: 28px 22px 26px;
     }
 }
