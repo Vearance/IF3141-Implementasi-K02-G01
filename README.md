@@ -59,7 +59,22 @@ Catatan:
 
 ## Modul Gumijus: `gumijus_prediction`
 
-Modul utama Sistem Pengelolaan Persediaan dan Prediksi Kebutuhan Bahan Baku Gumijus berada di `custom_addons/gumijus_prediction`. Modul ini mencakup master bahan baku dan BoM, stok harian dan rekap per cabang, impor dataset penjualan/cuaca, prediksi dan rekomendasi pengadaan, dashboard, evaluasi akurasi, serta pelatihan ulang model.
+Modul utama Sistem Pengelolaan Persediaan dan Prediksi Kebutuhan Bahan Baku Gumijus berada di `custom_addons/gumijus_prediction`. Modul ini mencakup autentikasi dan pembatasan akses per peran/cabang, master bahan baku dan BoM, stok harian dan rekap per cabang, impor dataset penjualan/cuaca, prediksi dan rekomendasi pengadaan, dashboard, evaluasi akurasi, serta pelatihan ulang model.
+
+Alur akses peran, pemakaian stok harian, dan rekapitulasi stok (F-01/F-05/F-06):
+
+1. **Login dan Pembatasan Akses per Peran (F-01)** menyajikan halaman login Sistem Informasi Gumijus serta membatasi akses menu, layar, aksi, dan endpoint berdasarkan empat peran (`JB-01` Co-founder, `JB-02` Penanggung Jawab Operasional, `JB-04` Staf Cabang, dan `JB-05` Pengembang Model Prediksi). Staf Cabang diisolasi ke cabang penugasannya (`gumijus_cabang_id`), dashboard dan rekomendasi pengadaan hanya dapat diakses oleh `JB-01` serta `JB-02`, dan data kontak pribadi pemasok maupun berkas ekspor dilindungi sesuai ketentuan privasi data (`CR-02`).
+2. **Pencatatan Pemakaian Harian dan Closing (F-05 / S-06)** menghitung sisa stok otomatis (`saldo_awal + jml_masuk - jml_pakai`), mengisi saldo awal dari sisa stok hari sebelumnya, menolak kuantitas negatif maupun duplikasi catatan pada kombinasi tanggal-cabang-bahan yang sama, serta mengunci catatan setelah tombol **Tandai Closing** ditekan (pembukaan kembali hanya diizinkan bagi `JB-02`).
+3. **Rekapitulasi Stok per Cabang dan Ekspor (F-06 / S-07)** mengagregasi total jumlah masuk, jumlah pakai, sisa stok terkini, tanggal pembaruan terakhir, serta status ketersediaan bahan per cabang dan bahan baku, lengkap dengan ekspor ke berkas `.csv` maupun `.xlsx` sesuai hak akses cabang pengguna.
+
+Kredensial akun demo (setelah menjalankan `scripts/seed_demo_data.py`, kata sandi seluruh akun peran: `gumijus123`):
+
+| Peran | Login | Cabang |
+|---|---|---|
+| Co-founder (`JB-01`) | `cofounder` | Semua Cabang (Monitoring) |
+| Penanggung Jawab Operasional (`JB-02`) | `pjo` | Semua Cabang |
+| Staf Cabang (`JB-04`) | `staf_tubagus`, `staf_sukajadi`, `staf_buahbatu`, `staf_gegerkalong` | Masing-masing cabang (`TBI`, `SKJ`, `BBT`, `GKL`) |
+| Pengembang Model Prediksi (`JB-05`) | `pengembang` | Semua Cabang (Dataset & Model) |
 
 Alur impor dan pengolahan dataset (F-07/F-08):
 
