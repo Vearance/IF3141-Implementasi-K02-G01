@@ -2,6 +2,8 @@ import base64
 import csv
 import io
 import math
+import re
+from calendar import monthrange
 from datetime import date, datetime
 
 from odoo import api, fields, models, tools
@@ -1164,21 +1166,143 @@ class GumijusPrediksi(models.Model):
         for rec in self:
             rec.tanggal = rec.tanggal_jalan.date() if rec.tanggal_jalan else False
 
-    def action_jalankan(self):
-        if not self.env.su and not self.env.user.has_group('gumijus_prediction.group_gumijus_pjo'):
-            raise AccessError(
-                'Akses ditolak: hanya Penanggung Jawab Operasional (JB-02) yang '
-                'berwenang menjalankan perhitungan prediksi pasokan bahan baku.')
+    _managed_fields = frozenset({
+        'model_version_id', 'as_of', 'input_snapshot', 'input_fingerprint', 'detail_menu_ids',
+        'peringatan_data', 'run_terverifikasi',
+    })
+    _result_fields = _managed_fields | {'status', 'versi_model', 'tanggal_jalan', 'tanggal', 'rekomendasi_ids'}
+
+    model_version_id = fields.Many2one('gumijus.model.version', ondelete='restrict', copy=False)
+    as_of = fields.Datetime(string='Waktu Keputusan (UTC)', copy=False)
+    forecast_source = fields.Char(string='Sumber Prakiraan')
+    input_snapshot = fields.Json(copy=False)
+    input_fingerprint = fields.Char(copy=False)
+    peringatan_data = fields.Text(string='Peringatan Data', copy=False)
+    detail_menu_ids = fields.One2many('gumijus.prediksi.menu', 'prediksi_id', string='Prediksi Menu', copy=False)
+    versi_aktif = fields.Char(string='Versi Aktif', compute='_compute_versi_aktif')
+    run_terverifikasi = fields.Boolean(compute='_compute_run_terverifikasi')
+
+    @api.depends('id_cabang')
+    def _compute_versi_aktif(self):
         for rec in self:
-            if rec.periode_selesai < rec.periode_mulai:
-                raise UserError('Periode selesai tidak boleh lebih awal dari periode mulai.')
-            rec.write({
-                'status': 'selesai',
-                'tanggal_jalan': fields.Datetime.now(),
-            })
+            company = rec.id_cabang.company_id
+            if company and company in self.env.companies:
+                rec.versi_aktif = self.env['gumijus.model.version']._active_record(company).version
+            else:
+                rec.versi_aktif = False
+
+    @api.depends('model_version_id', 'input_snapshot', 'input_fingerprint', 'status')
+    def _compute_run_terverifikasi(self):
+        for rec in self:
+            rec.run_terverifikasi = bool(
+                rec.model_version_id and rec.input_snapshot and rec.input_fingerprint and rec.status == 'selesai'
+            )
+
+    @api.constrains('periode_mulai', 'periode_selesai')
+    def _check_period(self):
+        for rec in self:
+            if rec.periode_mulai and rec.periode_selesai and rec.periode_selesai < rec.periode_mulai:
+                raise ValidationError('Periode selesai tidak boleh lebih awal dari periode mulai.')
+
+    def _check_prediction_role(self):
+        if not self.env.su and not self.env.user.has_group('gumijus_prediction.group_gumijus_pjo'):
+            raise AccessError('Hanya Penanggung Jawab Operasional (JB-02) yang dapat menjalankan prediksi.')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        self._check_prediction_role()
+        protected = self._managed_fields if self.env.su else self._result_fields
+        if any(protected.intersection(vals) for vals in vals_list):
+            raise AccessError('Field hasil prediksi hanya diisi oleh sistem.')
+        context = {key: value for key, value in self.env.context.items()
+                   if not (key.startswith('default_') and key[8:] in protected)}
+        records = super(GumijusPrediksi, self.with_context(context)).create(vals_list)
+        self.env['gumijus.prediction.inputs']._branches(records.id_cabang.ids)
+        return records
+
+    def _lock_prediction(self, operation):
+        self._check_prediction_role()
+        self.check_access_rights(operation)
+        self.check_access_rule(operation)
+        if not self or self.exists() != self:
+            raise ValidationError('Record prediksi tidak tersedia.')
+        self.env.cr.execute(
+            'SELECT id FROM gumijus_prediksi WHERE id IN %s ORDER BY id FOR UPDATE', (tuple(self.ids),)
+        )
+        self.invalidate_recordset()
+
+    def write(self, vals):
+        if not self:
+            return super().write(vals)
+        self._lock_prediction('write')
+        protected = self._managed_fields if self.env.su else self._result_fields
+        if protected.intersection(vals) or any(rec.model_version_id or rec.input_snapshot for rec in self):
+            raise AccessError('Run terkelola dan hasil prediksi tidak dapat diedit langsung.')
+        if not self.env.su and any(rec.status != 'draft' for rec in self):
+            raise AccessError('Hanya draft prediksi yang dapat diubah.')
+        if 'id_cabang' in vals:
+            self.env['gumijus.prediction.inputs']._branches([vals['id_cabang']])
+        return super().write(vals)
+
+    @api.ondelete(at_uninstall=False)
+    def _prevent_delete_prediction(self):
+        self._lock_prediction('unlink')
+        if any(rec.model_version_id or rec.input_snapshot or (not self.env.su and rec.status != 'draft') for rec in self):
+            raise AccessError('Riwayat prediksi tidak dapat dihapus.')
+
+    def copy(self, default=None):
+        raise AccessError('Buat draft baru untuk prediksi baru.')
+
+    def action_jalankan(self):
+        self._lock_prediction('write')
+        service = self.env['gumijus.service.prediksi']
+        with self.env.cr.savepoint():
+            for rec in self:
+                if rec.run_terverifikasi:
+                    continue
+                if rec.status != 'draft' or rec.rekomendasi_ids or rec.detail_menu_ids:
+                    raise ValidationError('Prediksi membutuhkan draft baru tanpa hasil legacy.')
+                result = service._prepare_prediction_run(rec)
+                super(GumijusPrediksi, rec).write({'status': 'proses'})
+                details = self.env['gumijus.prediksi.menu'].with_context({}).sudo()
+                super(GumijusPrediksiMenu, details).create([
+                    {'prediksi_id': rec.id, 'tanggal': day, 'id_cabang': branch,
+                     'id_menu': menu, 'estimasi_porsi': portions}
+                    for day, branch, menu, portions in result['predictions']
+                ])
+                rec._create_managed_recommendations(result)
+                super(GumijusPrediksi, rec).write({
+                    'model_version_id': result['model_version_id'], 'versi_model': result['version'],
+                    'as_of': result['as_of'], 'tanggal_jalan': fields.Datetime.now(),
+                    'input_snapshot': result['snapshot'], 'input_fingerprint': result['fingerprint'],
+                    'peringatan_data': '\n'.join(result['warnings']), 'status': 'selesai',
+                })
+        return True
+
+    def _create_managed_recommendations(self, result):
+        self.ensure_one()
+        model = self.env['gumijus.rekomendasi'].with_context({}).sudo()
+        return super(GumijusRekomendasi, model).create([
+            {
+                'prediksi_id': self.id, 'periode': row['date'], 'id_cabang': row['branch_id'],
+                'id_bahan': row['ingredient_id'], 'estimasi_kebutuhan': row['quantity'],
+                'stok_saat_ini': row['opening'], 'saldo_akhir_proyeksi': row['ending'],
+                'snapshot_uom_id': row['uom_id'], 'snapshot_uom_label': result['unit_labels'][row['uom_id']],
+                'terkelola': True,
+            }
+            for row in result['projection']
+        ])
+
+    def action_export_run(self):
+        return self.env['gumijus.rekomendasi']._action_result_download('csv', run=self)
+
+    def action_export_run_xlsx(self):
+        return self.env['gumijus.rekomendasi']._action_result_download('xlsx', run=self)
 
     def action_lihat_rekomendasi(self):
         self.ensure_one()
+        self.check_access_rights('read')
+        self.check_access_rule('read')
         self.env['gumijus.service.dashboard'].periksa_hak_akses()
         return {
             'type': 'ir.actions.act_window',
@@ -1188,6 +1312,42 @@ class GumijusPrediksi(models.Model):
             'domain': [('prediksi_id', '=', self.id)],
             'context': {'default_prediksi_id': self.id},
         }
+
+
+class GumijusPrediksiMenu(models.Model):
+    _name = 'gumijus.prediksi.menu'
+    _description = 'Prediksi Penjualan Menu Harian'
+    _order = 'tanggal, id_cabang, id_menu'
+
+    prediksi_id = fields.Many2one('gumijus.prediksi', required=True, ondelete='restrict')
+    tanggal = fields.Date(required=True)
+    id_cabang = fields.Many2one('stock.warehouse', string='Cabang', required=True)
+    id_menu = fields.Many2one('product.product', string='Menu', required=True)
+    estimasi_porsi = fields.Float(required=True, string='Estimasi Porsi')
+
+    _sql_constraints = [
+        ('run_date_menu', 'unique(prediksi_id, tanggal, id_menu)', 'Prediksi menu harian sudah tersimpan.'),
+    ]
+
+    @api.constrains('prediksi_id', 'tanggal', 'id_cabang', 'estimasi_porsi')
+    def _check_detail(self):
+        for row in self:
+            run = row.prediksi_id
+            if run.id_cabang != row.id_cabang or not run.periode_mulai <= row.tanggal <= run.periode_selesai:
+                raise ValidationError('Tanggal atau cabang detail menu tidak cocok dengan run.')
+            if not math.isfinite(row.estimasi_porsi) or row.estimasi_porsi < 0:
+                raise ValidationError('Prediksi porsi harus finite dan nonnegatif.')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        raise AccessError('Detail menu hanya dibuat oleh proses prediksi.')
+
+    def write(self, vals):
+        raise AccessError('Detail menu tidak dapat diedit.')
+
+    @api.ondelete(at_uninstall=False)
+    def _prevent_delete(self):
+        raise AccessError('Detail menu tidak dapat dihapus.')
 
 
 class GumijusRekomendasi(models.Model):
@@ -1210,16 +1370,77 @@ class GumijusRekomendasi(models.Model):
     rek_pengadaan = fields.Float(
         string='Rekomendasi Pengadaan', compute='_compute_rek_pengadaan', store=True)
     nama_bahan = fields.Char(related='id_bahan.name', string='Bahan Baku')
-    satuan = fields.Many2one(related='id_bahan.uom_id', string='Satuan', readonly=True)
+    satuan = fields.Many2one('uom.uom', string='Satuan', compute='_compute_satuan_hasil')
     status = fields.Selection([
         ('kurang', 'Perlu Pengadaan'),
         ('cukup', 'Stok Cukup'),
     ], string='Status Pasokan', compute='_compute_status', store=True)
 
+    terkelola = fields.Boolean(default=False, copy=False)
+    saldo_akhir_proyeksi = fields.Float(string='Saldo Akhir Proyeksi', copy=False)
+    snapshot_uom_id = fields.Many2one('uom.uom', ondelete='restrict', copy=False)
+    snapshot_uom_label = fields.Char(copy=False)
+    satuan_hasil = fields.Char(string='Satuan Hasil', compute='_compute_satuan_hasil')
+
+    def init(self):
+        self.env.cr.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS gumijus_rekomendasi_managed_daily_unique
+            ON gumijus_rekomendasi (prediksi_id, periode, id_bahan) WHERE terkelola IS TRUE
+        """)
+
+    @api.depends('terkelola', 'snapshot_uom_id', 'snapshot_uom_label', 'id_bahan.uom_id.name')
+    def _compute_satuan_hasil(self):
+        for row in self:
+            row.satuan = row.snapshot_uom_id if row.terkelola else row.id_bahan.uom_id
+            row.satuan_hasil = row.snapshot_uom_label if row.terkelola else row.satuan.name
+
+    @api.model
+    def _guard_legacy_mutation(self, vals):
+        if not self.env.su or vals.get('terkelola') or any(
+            rec.terkelola or rec.prediksi_id.model_version_id for rec in self
+        ):
+            raise AccessError('Hasil rekomendasi dikelola oleh proses prediksi.')
+        target = self.env['gumijus.prediksi'].browse(vals.get('prediksi_id'))
+        if target.model_version_id or target.input_snapshot:
+            raise AccessError('Run terkelola tidak menerima rekomendasi manual.')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        defaults = self.default_get(['prediksi_id', 'terkelola'])
+        for vals in vals_list:
+            self._guard_legacy_mutation({**defaults, **vals})
+        return super().create(vals_list)
+
+    def write(self, vals):
+        self._guard_legacy_mutation(vals)
+        return super().write(vals)
+
+    @api.ondelete(at_uninstall=False)
+    def _prevent_delete_recommendations(self):
+        self._guard_legacy_mutation({})
+
+    def copy(self, default=None):
+        self._guard_legacy_mutation(default or {})
+        return super().copy(default)
+
+    @api.constrains('terkelola', 'prediksi_id', 'id_cabang', 'periode', 'snapshot_uom_id',
+                    'snapshot_uom_label', 'saldo_akhir_proyeksi', 'estimasi_kebutuhan', 'stok_saat_ini')
+    def _check_managed_recommendation(self):
+        for row in self.filtered('terkelola'):
+            run = row.prediksi_id
+            if (not run or run.id_cabang != row.id_cabang
+                    or not run.periode_mulai <= row.periode <= run.periode_selesai
+                    or not row.snapshot_uom_id or not row.snapshot_uom_label):
+                raise ValidationError('Tanggal, cabang atau satuan hasil tidak sesuai run prediksi.')
+            if any(not math.isfinite(value) or value < 0 for value in
+                   (row.saldo_akhir_proyeksi, row.estimasi_kebutuhan, row.stok_saat_ini)):
+                raise ValidationError('Kebutuhan dan saldo proyeksi harus finite dan nonnegatif.')
+
     @api.depends('estimasi_kebutuhan', 'stok_saat_ini')
     def _compute_rek_pengadaan(self):
         for rec in self:
-            rec.rek_pengadaan = max(0.0, rec.estimasi_kebutuhan - rec.stok_saat_ini)
+            rec.rek_pengadaan = self.env['gumijus.service.prediksi'].hitung_rekomendasi_pengadaan(
+                rec.estimasi_kebutuhan, rec.stok_saat_ini)
 
     @api.depends('rek_pengadaan')
     def _compute_status(self):
@@ -1232,73 +1453,138 @@ class GumijusRekomendasi(models.Model):
             if min(rec.estimasi_kebutuhan, rec.stok_saat_ini, rec.rek_pengadaan) < 0:
                 raise ValidationError('Estimasi kebutuhan, stok, dan rekomendasi pengadaan tidak boleh negatif.')
 
-    def action_export(self):
+    versi_run = fields.Char(related='prediksi_id.versi_model', string='Versi Run')
+
+    def _action_result_download(self, fmt, run=None):
         self.env['gumijus.service.dashboard'].periksa_hak_akses()
+        if run:
+            run.ensure_one()
+            run.check_access_rights('read')
+            run.check_access_rule('read')
+            scope = 'prediksi_id=%d' % run.id
+        else:
+            if not self or self.exists() != self:
+                raise ValidationError('Pilih setidaknya satu baris rekomendasi yang tersedia.')
+            self.check_access_rights('read')
+            self.check_access_rule('read')
+            scope = 'ids=' + ','.join(map(str, sorted(self.ids)))
         return {
-            'type': 'ir.actions.act_url',
-            'url': '/gumijus/export/rekomendasi?format=csv',
-            'target': 'self',
+            'type': 'ir.actions.act_url', 'target': 'self',
+            'url': '/gumijus/export/rekomendasi?format=%s&%s' % (fmt, scope),
         }
+
+    def action_export(self):
+        return self._action_result_download('csv')
+
+    def action_export_xlsx(self):
+        return self._action_result_download('xlsx')
+
+    @api.model
+    def _dashboard_id(self, value, accessible_ids):
+        if value is False or value is None:
+            return None
+        if type(value) is int and value in accessible_ids:
+            return value
+        if isinstance(value, str) and re.fullmatch(r'[1-9][0-9]{0,9}', value):
+            if int(value) in accessible_ids:
+                return int(value)
+        raise ValidationError('Filter cabang atau bahan tidak tersedia.')
+
+    @api.model
+    def _publication_rows(self, records, branches, start, end):
+        managed = records.filtered(lambda row: row.terkelola and row.prediksi_id.run_terverifikasi)
+        managed_months = {(row.id_cabang.id, row.periode.strftime('%Y-%m')) for row in managed}
+        legacy = {}
+        for row in records:
+            key = (row.id_cabang.id, row.periode.strftime('%Y-%m'))
+            if not row.terkelola and key not in managed_months:
+                legacy[key + (row.id_bahan.id,)] = row
+
+        def rank(row):
+            return row.prediksi_id.as_of, row.prediksi_id.id
+
+        day_ranks = {}
+        report_ranks = {}
+        coverage = {}
+        for row in managed:
+            branch = row.id_cabang.id
+            day_key = (branch, row.periode)
+            day_ranks[day_key] = max(rank(row), day_ranks.get(day_key, rank(row)))
+            if branch in branches and (not start or start <= row.periode <= end):
+                report_ranks[branch] = max(rank(row), report_ranks.get(branch, rank(row)))
+
+        trend = [row for row in managed if rank(row) == day_ranks[row.id_cabang.id, row.periode]]
+        trend.extend(legacy.values())
+        procurement = []
+        for row in managed:
+            branch = row.id_cabang.id
+            if report_ranks.get(branch) != rank(row) or (start and not start <= row.periode <= end):
+                continue
+            procurement.append(row)
+            data = coverage.setdefault(branch, {
+                'branch': row.id_cabang.name, 'run_id': row.prediksi_id.id, 'run': row.prediksi_id.name,
+                'version': row.prediksi_id.versi_model, 'dates': set(),
+            })
+            data['dates'].add(row.periode)
+        for row in legacy.values():
+            if (row.id_cabang.id in branches and row.id_cabang.id not in report_ranks
+                    and (not start or start <= row.periode <= end)):
+                procurement.append(row)
+        for item in coverage.values():
+            days = sorted(item.pop('dates'))
+            item.update(date_from=days[0].isoformat(), date_to=days[-1].isoformat(), days=len(days))
+        return trend, procurement, list(coverage.values())
 
     @api.model
     def get_dashboard_data(self, cabang_id=False, periode=False, bahan_id=False):
         self.env['gumijus.service.dashboard'].periksa_hak_akses()
-        warehouses = self.env['stock.warehouse'].search(
-            [('code', 'in', ['TBI', 'SKJ', 'BBT', 'GKL'])], order='id')
+        records = self.search([], order='periode, id')
+        warehouses = self.env['stock.warehouse'].search([
+            '|', ('code', 'in', ['TBI', 'SKJ', 'BBT', 'GKL']),
+            ('id', 'in', records.id_cabang.ids),
+        ], order='id')
         branches = warehouses
-        if cabang_id:
-            branches = branches.filtered(lambda w: w.id == int(cabang_id))
+        selected_branch = self._dashboard_id(cabang_id, warehouses.ids)
+        if selected_branch is not None:
+            branches = warehouses.filtered(lambda w: w.id == selected_branch)
+        materials = self.env['product.product'].search([
+            '|', ('categ_id.name', '=', 'Bahan Baku'), ('id', 'in', records.id_bahan.ids),
+        ], order='name, id')
+        selected_material = self._dashboard_id(bahan_id, materials.ids)
+        bahan = materials.filtered(lambda item: item.id == selected_material) if selected_material else materials
 
-        domain = []
-        if branches:
-            domain.append(('id_cabang', 'in', branches.ids))
-        if bahan_id:
-            domain.append(('id_bahan', '=', int(bahan_id)))
-        if periode:
+        start = end = None
+        if periode is not False and periode is not None and periode != '':
             try:
-                tahun, bulan = [int(x) for x in str(periode).split('-')]
-                awal = date(tahun, bulan, 1)
-                akhir = date(tahun + (bulan // 12), (bulan % 12) + 1, 1)
-                domain += [('periode', '>=', awal), ('periode', '<', akhir)]
-            except Exception:
-                pass
+                if not isinstance(periode, str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?', periode):
+                    raise ValueError
+                if len(periode) == 7:
+                    start = date.fromisoformat(periode + '-01')
+                    end = start.replace(day=monthrange(start.year, start.month)[1])
+                else:
+                    start = end = date.fromisoformat(periode)
+            except ValueError as exc:
+                raise ValidationError('Periode harus berupa YYYY-MM atau YYYY-MM-DD.') from exc
 
-        rekomendasi = self.search(domain, order='periode, id_cabang, id_bahan')
-        semua_rekomendasi = self.search(
-            [('id_cabang', 'in', warehouses.ids)] +
-            ([('id_bahan', '=', int(bahan_id))] if bahan_id else []),
-            order='periode')
-
-        label_periode = []
-        for rec in semua_rekomendasi:
-            kunci = rec.periode.strftime('%Y-%m')
-            if kunci not in label_periode:
-                label_periode.append(kunci)
-        label_periode = sorted(label_periode)[-4:]
-        if not label_periode:
-            label_periode = ['2026-08', '2026-09', '2026-10', '2026-11']
-
-        warna = ['#2e7d32', '#ef6c00', '#1565c0', '#6a1b9a']
+        effective, procurement_rows, coverage = self._publication_rows(records, set(branches.ids), start, end)
+        branch_ids = set(branches.ids)
+        if selected_material:
+            procurement_rows = [row for row in procurement_rows if row.id_bahan.id == selected_material]
+        procurement_rows.sort(key=lambda row: (row.periode, row.id_cabang.id, row.id_bahan.id, row.id))
+        trend_rows = [row for row in effective if row.id_cabang.id in branch_ids
+                      and row.id_bahan.id == selected_material]
+        label_periode = sorted({row.periode.strftime('%Y-%m') for row in trend_rows})[-4:]
         trend = []
-        for idx, cabang in enumerate(branches):
-            nilai = []
-            for kunci in label_periode:
-                total = sum(
-                    rec.estimasi_kebutuhan
-                    for rec in semua_rekomendasi
-                    if rec.id_cabang == cabang and rec.periode.strftime('%Y-%m') == kunci
-                )
-                nilai.append(round(total, 2))
-            trend.append({
-                'cabang': cabang.name,
-                'color': warna[idx % len(warna)],
-                'values': nilai,
-            })
+        if trend_rows and len({row.satuan.id for row in trend_rows}) == 1 and trend_rows[0].satuan:
+            warna = ['#2e7d32', '#ef6c00', '#1565c0', '#6a1b9a']
+            for idx, cabang in enumerate(branches):
+                trend.append({
+                    'cabang': cabang.name, 'color': warna[idx % len(warna)],
+                    'values': [round(sum(row.estimasi_kebutuhan for row in trend_rows
+                                         if row.id_cabang == cabang and row.periode.strftime('%Y-%m') == period), 2)
+                               for period in label_periode],
+                })
 
-        bahan_domain = [('categ_id.name', '=', 'Bahan Baku')]
-        if bahan_id:
-            bahan_domain.append(('id', '=', int(bahan_id)))
-        bahan = self.env['product.product'].search(bahan_domain, order='name')
         stok = {}
         for produk in bahan:
             stok[produk.id] = {
@@ -1309,7 +1595,7 @@ class GumijusRekomendasi(models.Model):
         for cabang in branches:
             quants = self.env['stock.quant'].search([
                 ('location_id', 'child_of', cabang.lot_stock_id.id),
-                ('product_id.categ_id.name', '=', 'Bahan Baku'),
+                ('product_id', 'in', bahan.ids),
             ])
             for quant in quants:
                 if quant.product_id.id in stok:
@@ -1346,28 +1632,34 @@ class GumijusRekomendasi(models.Model):
             [('id_cabang', 'in', warehouses.ids)], order='nilai_wape desc')
         perlu_retrain = any(rec.nilai_wape > rec.ambang_batas for rec in evaluasi)
         evaluasi_tertinggi = evaluasi[:1]
-        pelatihan = self.env['gumijus.pelatihan'].search(
-            [('status', '=', 'selesai')], order='tanggal desc', limit=1)
-
-        nama_bulan_singkat = [
-            'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-            'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-        ]
-        procurement = []
-        for rec in rekomendasi[:20]:
-            procurement.append({
-                'periode': '%s %d' % (nama_bulan_singkat[rec.periode.month - 1], rec.periode.year),
-                'cabang': rec.id_cabang.name,
-                'bahan': rec.id_bahan.name,
-                'estimasi': round(rec.estimasi_kebutuhan, 2),
-                'rekomendasi': round(rec.rek_pengadaan, 2),
-                'satuan': rec.satuan.name or '',
-                'status': 'Perlu Pengadaan' if rec.status == 'kurang' else 'Stok Cukup',
-                'status_code': rec.status,
-            })
+        company = branches.company_id if selected_branch else self.env.company
+        active = self.env['gumijus.model.version']._active_record(company)
+        model_status = 'Perlu Pelatihan Ulang' if perlu_retrain else 'OK'
+        if not active:
+            model_status = 'Belum Ada Model Aktif'
+        procurement = [{
+            'periode': rec.periode.isoformat(),
+            'cabang': rec.id_cabang.name,
+            'bahan': rec.id_bahan.name,
+            'estimasi': round(rec.estimasi_kebutuhan, 2),
+            'rekomendasi': round(rec.rek_pengadaan, 2),
+            'satuan': rec.satuan_hasil or '',
+            'status': 'Perlu Pengadaan' if rec.status == 'kurang' else 'Stok Cukup',
+            'status_code': rec.status,
+            'prediction_run_id': rec.prediksi_id.id if rec.terkelola else False,
+            'source': 'Run harian' if rec.terkelola else 'Legacy',
+        } for rec in procurement_rows[:20]]
+        totals = None
+        if (selected_material and procurement_rows and procurement_rows[0].satuan
+                and len({row.satuan.id for row in procurement_rows}) == 1):
+            totals = {
+                'estimasi': sum(row.estimasi_kebutuhan for row in procurement_rows),
+                'rekomendasi': sum(row.rek_pengadaan for row in procurement_rows),
+                'satuan': procurement_rows[0].satuan_hasil,
+            }
 
         periode_options = []
-        for kunci in sorted({rec.periode.strftime('%Y-%m') for rec in semua_rekomendasi}, reverse=True):
+        for kunci in sorted({rec.periode.strftime('%Y-%m') for rec in effective}, reverse=True):
             tahun, bulan = [int(x) for x in kunci.split('-')]
             nama_bulan = [
                 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -1377,29 +1669,26 @@ class GumijusRekomendasi(models.Model):
                 'value': kunci,
                 'label': '%s %d' % (nama_bulan, tahun),
             })
-        if not periode_options:
-            periode_options = [{'value': '2026-11', 'label': 'November 2026'}]
 
         return {
             'cabang_options': [{'id': w.id, 'name': w.name} for w in warehouses],
-            'bahan_options': [{'id': b.id, 'name': b.name} for b in bahan],
+            'bahan_options': [{'id': b.id, 'name': b.name} for b in materials],
+            'publication_coverage': coverage,
+            'procurement_count': len(procurement_rows),
+            'totals': totals,
             'periode_options': periode_options,
-            'trend_labels': [
-                ['Agustus', 'September', 'Oktober', 'November'][i]
-                if len(label_periode) == 4 else item
-                for i, item in enumerate(label_periode)
-            ],
+            'trend_labels': label_periode if trend else [],
             'trend_series': trend,
             'stock_summary': stok_ringkas,
             'weather': cuaca,
             'procurement': procurement,
-            'model_status': 'Perlu Pelatihan Ulang' if perlu_retrain else 'OK',
+            'model_status': model_status,
             'model_note': (
                 'WAPE tertinggi %.1f%% pada %s (ambang batas 25%%).'
                 % (evaluasi_tertinggi.nilai_wape, evaluasi_tertinggi.id_cabang.name)
                 if evaluasi_tertinggi else 'Belum ada data evaluasi.'
             ),
-            'model_version': pelatihan.versi_model if pelatihan else 'v1.4.0',
+            'model_version': active.version if active else 'Belum ada model aktif',
         }
 
 
@@ -1460,8 +1749,11 @@ class GumijusPelatihan(models.Model):
     _description = 'Pelatihan Ulang Model Prediksi'
     _order = 'tanggal desc, id desc'
 
-    name = fields.Char(string='Nama Pelatihan', required=True,
-                       default='Pelatihan Ulang Model')
+    _result_fields = frozenset({
+        'status', 'tanggal', 'periode_data', 'total_data', 'line_ids', 'jumlah_latih', 'jumlah_uji',
+        'tanggal_cutoff', 'model_version_id', 'alasan_penolakan', 'company_id',
+    })
+    name = fields.Char(string='Nama Pelatihan', required=True, default='Pelatihan Ulang Model')
     tanggal = fields.Datetime(string='Tanggal Pelatihan', default=fields.Datetime.now)
     periode_data = fields.Char(string='Periode Data', default='Agustus - Oktober 2026')
     versi_model = fields.Char(string='Versi Model', default='v1.4.0')
@@ -1469,49 +1761,142 @@ class GumijusPelatihan(models.Model):
     split_test = fields.Integer(string='Proporsi Data Uji (%)', default=20)
     total_data = fields.Integer(string='Total Baris Data', default=0)
     status = fields.Selection([
-        ('draft', 'Draft'),
-        ('selesai', 'Selesai'),
+        ('draft', 'Draft'), ('diuji', 'Lulus Pengujian'),
+        ('ditolak', 'Ditolak'), ('selesai', 'Selesai'),
     ], string='Status', default='draft')
-    line_ids = fields.One2many(
-        'gumijus.pelatihan.line', 'pelatihan_id', string='WAPE per Cabang')
+    line_ids = fields.One2many('gumijus.pelatihan.line', 'pelatihan_id', string='WAPE per Cabang')
+    company_id = fields.Many2one('res.company', required=True, default=lambda self: self.env.company)
+    tanggal_mulai = fields.Date(string='Awal Dataset')
+    tanggal_selesai = fields.Date(string='Akhir Dataset')
+    kalender_operasi = fields.Text(string='Tanggal Operasi')
+    weather_import_ids = fields.Many2many('gumijus.import.log', string='Log Impor Cuaca')
+    jumlah_latih = fields.Integer(string='Baris Latih', copy=False)
+    jumlah_uji = fields.Integer(string='Baris Uji', copy=False)
+    tanggal_cutoff = fields.Date(string='Cutoff Latih', copy=False)
+    model_version_id = fields.Many2one('gumijus.model.version', copy=False)
+    alasan_penolakan = fields.Text(string='Alasan Penolakan', copy=False)
+    roster_preview = fields.Text(string='Cakupan Wajib', compute='_compute_version_summary')
+    versi_aktif = fields.Char(string='Versi Aktif', compute='_compute_version_summary')
+
+    @api.depends('company_id', 'status')
+    def _compute_version_summary(self):
+        registry = self.env['gumijus.model.version']
+        for rec in self:
+            active = registry._active_record(rec.company_id)
+            rec.versi_aktif = active.version if active else False
+            try:
+                scope = registry._scope(rec.company_id)
+            except ValidationError:
+                rec.roster_preview = 'Cakupan belum dikonfigurasi oleh admin.'
+            else:
+                rec.roster_preview = '\n'.join(
+                    'Cabang %s · menu %s · bahan %s' % (branch, item['menus'], item['materials'])
+                    for branch, item in scope.items()
+                )
 
     def _periksa_akses_pengembang(self):
         if not self.env.su and not self.env.user.has_group('gumijus_prediction.group_gumijus_pengembang'):
-            raise AccessError(
-                'Akses ditolak: hanya Pengembang Model Prediksi (JB-05) yang '
-                'berwenang melatih ulang dan memperbarui parameter model.')
+            raise AccessError('Hanya Pengembang Model Prediksi (JB-05) yang dapat melatih atau mengaktifkan model.')
 
     @api.constrains('split_train', 'split_test')
     def _check_split(self):
         for rec in self:
-            if rec.split_train < 0 or rec.split_test < 0:
-                raise ValidationError('Proporsi data latih dan data uji tidak boleh negatif.')
-            if rec.split_train + rec.split_test != 100:
-                raise ValidationError('Total proporsi data latih dan data uji harus 100%.')
+            if (rec.split_train, rec.split_test) != (80, 20):
+                raise ValidationError('Proporsi data latih dan data uji harus 80:20.')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        self._periksa_akses_pengembang()
+        if self.env.su:
+            return super().create(vals_list)
+        if any(self._result_fields.intersection(vals) for vals in vals_list):
+            raise AccessError('Field hasil pelatihan hanya diisi oleh sistem.')
+        context = {key: value for key, value in self.env.context.items()
+                   if not (key.startswith('default_') and key[8:] in self._result_fields)}
+        return super(GumijusPelatihan, self.with_context(context)).create(vals_list)
+
+    def _lock_training(self, operation):
+        self._periksa_akses_pengembang()
+        self.check_access_rights(operation)
+        self.check_access_rule(operation)
+        if not self or self.exists() != self:
+            raise ValidationError('Record pelatihan tidak tersedia.')
+        self.env.cr.execute(
+            'SELECT id FROM gumijus_pelatihan WHERE id IN %s ORDER BY id FOR UPDATE',
+            (tuple(self.ids),),
+        )
+        self.invalidate_recordset()
+
+    def write(self, vals):
+        if not self.env.su or any(self.mapped('model_version_id')):
+            self._lock_training('write')
+            if self._result_fields.intersection(vals) or any(rec.status != 'draft' for rec in self):
+                raise AccessError('Hasil dan konfigurasi pelatihan yang telah diuji tidak dapat diedit.')
+        return super().write(vals)
+
+    @api.ondelete(at_uninstall=False)
+    def _prevent_delete_training(self):
+        self._lock_training('unlink')
+        if any(rec.status != 'draft' or rec.model_version_id for rec in self):
+            raise AccessError('Riwayat pelatihan tidak dapat dihapus.')
+
+    def copy(self, default=None):
+        raise AccessError('Buat draft baru untuk pelatihan baru.')
 
     def action_latih(self):
+        self._lock_training('write')
+        self.ensure_one()
+        if self.model_version_id:
+            return True
+        if self.status != 'draft':
+            raise ValidationError('Hanya draft yang dapat dilatih.')
+        self._check_split()
+        with self.env.cr.savepoint():
+            version, source, evaluations = self.env['gumijus.model.version']._train(self)
+            lines = [{
+                'pelatihan_id': self.id, 'id_cabang': result['branch_id'], 'nilai_wape': result['wape'],
+                'ambang_batas': 25.0,
+                'terukur': result['wape'] is not None, 'dihitung': True,
+                'sales_wape': result['sales_wape'], 'sales_terukur': result['sales_wape'] is not None,
+                'alasan': '\n'.join(result['issues']) or (
+                    'WAPE di atas 25%.' if result['status'] == 'retrain' else False
+                ),
+            } for result in evaluations]
+            line_model = self.env['gumijus.pelatihan.line'].with_context({}).sudo()
+            super(GumijusPelatihanLine, line_model).create(lines)
+            super(GumijusPelatihan, self.sudo()).write({
+                'model_version_id': version.id, 'versi_model': version.version,
+                'status': 'diuji' if version.state == 'candidate' else 'ditolak', 'tanggal': fields.Datetime.now(),
+                'periode_data': '%s — %s' % (self.tanggal_mulai, self.tanggal_selesai),
+                'total_data': source['coverage']['train_rows'] + source['coverage']['test_rows'],
+                'jumlah_latih': source['coverage']['train_rows'], 'jumlah_uji': source['coverage']['test_rows'],
+                'tanggal_cutoff': source['cutoff'],
+                'alasan_penolakan': '\n'.join(
+                    'Cabang %s: %s' % (result['branch_id'], '; '.join(result['issues']) or 'WAPE di atas 25%')
+                    for result in evaluations if result['status'] != 'ok'
+                ),
+            })
+        return True
+
+    def action_export_model(self):
+        self.ensure_one()
         self._periksa_akses_pengembang()
-        for rec in self:
-            rec.status = 'selesai'
-            rec.tanggal = fields.Datetime.now()
-            rec.line_ids.unlink()
-            evaluasi = self.env['gumijus.evaluasi'].search([
-                ('periode_mulai', '>=', date(2026, 8, 1)),
-                ('periode_selesai', '<=', date(2026, 10, 31)),
-            ])
-            for data in evaluasi:
-                self.env['gumijus.pelatihan.line'].create({
-                    'pelatihan_id': rec.id,
-                    'id_cabang': data.id_cabang.id,
-                    'nilai_wape': data.nilai_wape,
-                })
+        self.check_access_rights('read')
+        self.check_access_rule('read')
+        if not self.model_version_id:
+            raise ValidationError('Pelatihan tidak memiliki artefak model.')
+        return {'type': 'ir.actions.act_url', 'target': 'self',
+                'url': '/gumijus/export/model/%d' % self.id}
 
     def action_simpan_versi(self):
-        self._periksa_akses_pengembang()
-        for rec in self:
-            if not rec.versi_model:
-                raise UserError('Versi model wajib diisi sebelum disimpan.')
-            rec.status = 'selesai'
+        self._lock_training('write')
+        self.ensure_one()
+        if not self.model_version_id:
+            raise ValidationError('Pelatihan belum memiliki paket model yang telah diuji.')
+        with self.env.cr.savepoint():
+            self.model_version_id._promote(self)
+            if self.status != 'selesai':
+                super(GumijusPelatihan, self).write({'status': 'selesai'})
         return True
 
 
@@ -1520,20 +1905,44 @@ class GumijusPelatihanLine(models.Model):
     _description = 'WAPE per Cabang pada Pelatihan Model'
     _order = 'id_cabang'
 
-    pelatihan_id = fields.Many2one(
-        'gumijus.pelatihan', string='Pelatihan', required=True, ondelete='cascade')
+    pelatihan_id = fields.Many2one('gumijus.pelatihan', required=True, ondelete='cascade')
     id_cabang = fields.Many2one('stock.warehouse', string='Cabang', required=True)
     nilai_wape = fields.Float(string='Nilai WAPE (%)')
     ambang_batas = fields.Float(string='Ambang Batas (%)', default=25.0)
+    dihitung = fields.Boolean(string='Hasil Holdout')
+    terukur = fields.Boolean(string='WAPE Terukur')
+    sales_wape = fields.Float(string='Sales WAPE (%)')
+    sales_terukur = fields.Boolean(string='Sales WAPE Terukur')
+    alasan = fields.Text(string='Alasan')
     status = fields.Selection([
-        ('ok', 'OK'),
-        ('retrain', 'Perlu Pelatihan Ulang'),
+        ('ok', 'OK'), ('retrain', 'Perlu Pelatihan Ulang'), ('tidak_terukur', 'Tidak Terukur'),
     ], string='Status', compute='_compute_status', store=True)
 
-    @api.depends('nilai_wape', 'ambang_batas')
+    @api.model_create_multi
+    def create(self, vals_list):
+        if not self.env.su or any(self.env['gumijus.pelatihan'].browse(
+            vals.get('pelatihan_id') or self.env.context.get('default_pelatihan_id')
+        ).model_version_id for vals in vals_list):
+            raise AccessError('Baris hasil hanya diisi melalui aksi pelatihan.')
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if not self.env.su or any(self.mapped('pelatihan_id.model_version_id')):
+            raise AccessError('Baris hasil tidak dapat diedit.')
+        return super().write(vals)
+
+    @api.ondelete(at_uninstall=False)
+    def _prevent_delete_result(self):
+        if not self.env.su or any(self.mapped('pelatihan_id.model_version_id')):
+            raise AccessError('Baris hasil tidak dapat dihapus.')
+
+    @api.depends('nilai_wape', 'ambang_batas', 'dihitung', 'terukur')
     def _compute_status(self):
         for rec in self:
-            rec.status = 'retrain' if rec.nilai_wape > rec.ambang_batas else 'ok'
+            if rec.dihitung and not rec.terukur:
+                rec.status = 'tidak_terukur'
+            else:
+                rec.status = 'retrain' if rec.nilai_wape > rec.ambang_batas else 'ok'
 
 
 class ProductTemplate(models.Model):

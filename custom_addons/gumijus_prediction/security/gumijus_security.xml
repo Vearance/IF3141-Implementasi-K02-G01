@@ -55,4 +55,39 @@
         <field name="domain_force">[(1, '=', 1)]</field>
         <field name="groups" eval="[(4, ref('group_gumijus_pjo')), (4, ref('group_gumijus_cofounder')), (4, ref('group_gumijus_pengembang'))]"/>
     </record>
+    <record id="rule_forecast_company" model="ir.rule">
+        <field name="name">Prakiraan Cuaca - Perusahaan Aktif</field>
+        <field name="model_id" ref="model_gumijus_cuaca_prakiraan"/>
+        <field name="domain_force">[('id_cabang.company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_training_company" model="ir.rule">
+        <field name="name">Pelatihan - Perusahaan Aktif</field>
+        <field name="model_id" ref="model_gumijus_pelatihan"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_training_line_company" model="ir.rule">
+        <field name="name">Hasil pelatihan - Perusahaan Aktif</field>
+        <field name="model_id" ref="model_gumijus_pelatihan_line"/>
+        <field name="domain_force">[('pelatihan_id.company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_model_version_company" model="ir.rule">
+        <field name="name">Paket model - Perusahaan Aktif</field>
+        <field name="model_id" ref="model_gumijus_model_version"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_prediksi_company" model="ir.rule">
+        <field name="name">prediksi - Perusahaan Aktif</field>
+        <field name="model_id" ref="model_gumijus_prediksi"/>
+        <field name="domain_force">[('id_cabang.company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_prediksi_menu_company" model="ir.rule">
+        <field name="name">prediksi_menu - Perusahaan Aktif</field>
+        <field name="model_id" ref="model_gumijus_prediksi_menu"/>
+        <field name="domain_force">[('id_cabang.company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_rekomendasi_company" model="ir.rule">
+        <field name="name">rekomendasi - Perusahaan Aktif</field>
+        <field name="model_id" ref="model_gumijus_rekomendasi"/>
+        <field name="domain_force">[('id_cabang.company_id', 'in', company_ids)]</field>
+    </record>
 </odoo>

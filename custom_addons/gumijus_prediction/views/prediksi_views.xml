@@ -26,33 +26,54 @@
             <form string="Jalankan Prediksi">
                 <header>
                     <button name="action_jalankan" type="object" string="Jalankan Prediksi"
-                            class="btn-primary" invisible="status == 'selesai'"/>
+                            class="btn-primary" invisible="status != 'draft'"
+                            groups="gumijus_prediction.group_gumijus_pjo"/>
                     <button name="action_lihat_rekomendasi" type="object"
                             string="Lihat Rekomendasi"/>
+                    <button name="action_export_run" type="object" string="Seluruh Run (CSV)"
+                            invisible="status != 'selesai'"/>
+                    <button name="action_export_run_xlsx" type="object" string="Seluruh Run (XLSX)"
+                            invisible="status != 'selesai'"/>
                     <field name="status" widget="statusbar" statusbar_visible="draft,proses,selesai"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
-                        <h1><field name="name" placeholder="Nama proses prediksi"/></h1>
+                        <h1><field name="name" readonly="status != 'draft'" placeholder="Nama proses prediksi"/></h1>
                     </div>
                     <group>
                         <group>
-                            <field name="periode_mulai"/>
-                            <field name="periode_selesai"/>
-                            <field name="id_cabang" options="{'no_create': True}"/>
+                            <field name="periode_mulai" readonly="status != 'draft'"/>
+                            <field name="periode_selesai" readonly="status != 'draft'"/>
+                            <field name="id_cabang" readonly="status != 'draft'" options="{'no_create': True}"/>
                         </group>
                         <group>
-                            <field name="versi_model"/>
-                            <field name="tanggal_jalan"/>
+                            <field name="forecast_source" readonly="status != 'draft'" required="status == 'draft'"/>
+                            <field name="versi_aktif" string="Versi Model Aktif"/>
+                            <field name="versi_model" string="Versi yang Digunakan" readonly="1" invisible="status == 'draft'"/>
+                            <field name="tanggal_jalan" readonly="1"/>
+                            <field name="run_terverifikasi" invisible="1"/>
                         </group>
                     </group>
                     <group>
-                        <field name="catatan"/>
+                        <field name="catatan" readonly="status != 'draft'"/>
                     </group>
-                    <div class="alert alert-info" role="alert">
-                        Prediksi menggunakan dataset penjualan dan cuaca yang telah divalidasi.
-                        Rekomendasi pengadaan dihitung dari estimasi kebutuhan dikurangi stok saat ini
-                        dan tidak pernah bernilai negatif.
+                    <div class="alert alert-warning" role="alert"
+                         invisible="status != 'selesai' or run_terverifikasi">
+                        Riwayat legacy tanpa snapshot dan referensi model terverifikasi.
+                    </div>
+                    <group invisible="not peringatan_data">
+                        <field name="peringatan_data" readonly="1"/>
+                    </group>
+                    <div invisible="not run_terverifikasi">
+                        <separator string="Prediksi Penjualan Harian"/>
+                        <field name="detail_menu_ids" readonly="1">
+                            <tree create="0" edit="0" delete="0">
+                                <field name="tanggal"/>
+                                <field name="id_cabang"/>
+                                <field name="id_menu"/>
+                                <field name="estimasi_porsi"/>
+                            </tree>
+                        </field>
                     </div>
                 </sheet>
             </form>
@@ -77,14 +98,19 @@
                 <header>
                     <button name="action_export" type="object"
                             string="Ekspor Rekomendasi (CSV)" class="btn-primary"/>
+                    <button name="action_export_xlsx" type="object" string="Ekspor Rekomendasi (XLSX)"/>
                 </header>
-                <field name="periode"/>
+                <field name="periode" string="Tanggal"/>
                 <field name="id_cabang"/>
                 <field name="nama_bahan" string="Bahan Baku"/>
-                <field name="estimasi_kebutuhan" string="Kebutuhan" sum="Total Estimasi Kebutuhan"/>
-                <field name="stok_saat_ini" string="Stok Saat Ini" sum="Total Stok"/>
-                <field name="rek_pengadaan" string="Rekomendasi" sum="Total Rekomendasi"/>
-                <field name="satuan"/>
+                <field name="prediksi_id"/>
+                <field name="versi_run"/>
+                <field name="estimasi_kebutuhan" string="Kebutuhan Kotor"/>
+                <field name="stok_saat_ini" string="Saldo Awal / Stok Legacy"/>
+                <field name="rek_pengadaan" string="Rekomendasi"/>
+                <field name="terkelola" column_invisible="True"/>
+                <field name="saldo_akhir_proyeksi" invisible="not terkelola"/>
+                <field name="satuan_hasil"/>
                 <field name="status" widget="badge"
                        decoration-danger="status == 'kurang'"
                        decoration-success="status == 'cukup'"/>
@@ -100,6 +126,7 @@
                 <header>
                     <button name="action_export" type="object"
                             string="Ekspor Rekomendasi (CSV)" class="btn-primary"/>
+                    <button name="action_export_xlsx" type="object" string="Ekspor Rekomendasi (XLSX)"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -111,18 +138,36 @@
                             <field name="id_cabang"/>
                             <field name="id_bahan"/>
                             <field name="prediksi_id"/>
+                            <field name="versi_run"/>
                         </group>
                         <group>
-                            <field name="est_porsi_terjual"/>
+                            <field name="terkelola" invisible="1"/>
+                            <field name="est_porsi_terjual" invisible="terkelola"/>
                             <field name="estimasi_kebutuhan"/>
-                            <field name="stok_saat_ini"/>
+                            <field name="stok_saat_ini" string="Saldo Awal Proyeksi" invisible="not terkelola"/>
+                            <field name="stok_saat_ini" invisible="terkelola"/>
+                            <field name="saldo_akhir_proyeksi" invisible="not terkelola"/>
                             <field name="rek_pengadaan"/>
-                            <field name="satuan"/>
+                            <field name="satuan_hasil"/>
                             <field name="status"/>
                         </group>
                     </group>
                 </sheet>
             </form>
+        </field>
+    </record>
+
+    <record id="view_rekomendasi_search" model="ir.ui.view">
+        <field name="name">gumijus.rekomendasi.search</field>
+        <field name="model">gumijus.rekomendasi</field>
+        <field name="arch" type="xml">
+            <search string="Cari Rekomendasi">
+                <field name="id_cabang"/>
+                <field name="periode"/>
+                <field name="id_bahan"/>
+                <field name="prediksi_id"/>
+                <filter name="filter_periode" string="Tanggal" date="periode"/>
+            </search>
         </field>
     </record>
 
