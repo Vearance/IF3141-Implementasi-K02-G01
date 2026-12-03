@@ -1952,12 +1952,50 @@ class ProductTemplate(models.Model):
     catatan_penyimpanan = fields.Text(string='Catatan Penyimpanan')
     batas_harga = fields.Float(string='Batas Harga', default=0.0)
 
+    @api.model
+    def default_get(self, fields_list):
+        values = super().default_get(fields_list)
+        if self.env.context.get('gumijus_bahan_baku') and 'categ_id' in fields_list:
+            if not values.get('categ_id'):
+                category = self.env['product.category'].search(
+                    [('name', '=', 'Bahan Baku')], limit=1)
+                if not category:
+                    raise UserError(
+                        "Kategori produk 'Bahan Baku' belum tersedia. "
+                        'Buat kategorinya terlebih dahulu.')
+                values['categ_id'] = category.id
+        return values
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        category = False
+        if self.env.context.get('gumijus_bahan_baku'):
+            category = self.env['product.category'].search(
+                [('name', '=', 'Bahan Baku')], limit=1)
+            if not category:
+                raise UserError(
+                    "Kategori produk 'Bahan Baku' belum tersedia. "
+                    'Buat kategorinya terlebih dahulu.')
+        prepared = []
+        for values in vals_list:
+            values = dict(values)
+            if category and not values.get('categ_id'):
+                values['categ_id'] = category.id
+            prepared.append(values)
+        return super().create(prepared)
+
     @api.constrains('standard_price', 'list_price', 'batas_harga')
     def _check_harga_non_negatif(self):
         for rec in self:
             if min(rec.standard_price, rec.list_price, rec.batas_harga) < 0:
                 raise ValidationError(
                     'Harga pokok, harga jual, dan batas harga tidak boleh negatif.')
+
+    @api.constrains('masa_simpan_hari')
+    def _check_masa_simpan_non_negatif(self):
+        for rec in self:
+            if rec.masa_simpan_hari < 0:
+                raise ValidationError('Masa simpan tidak boleh bernilai negatif.')
 
 
 class MrpBom(models.Model):

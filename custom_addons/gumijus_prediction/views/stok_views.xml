@@ -4,7 +4,7 @@
         <field name="name">product.template.list.bahan.baku</field>
         <field name="model">product.template</field>
         <field name="arch" type="xml">
-            <tree string="Daftar Bahan Baku" create="false" edit="false">
+            <tree string="Daftar Bahan Baku">
                 <field name="default_code" string="Kode"/>
                 <field name="name" string="Nama Bahan Baku"/>
                 <field name="standard_price" string="Harga Pokok" sum="Total Harga Pokok"/>
@@ -19,6 +19,7 @@
         <field name="inherit_id" ref="product.product_template_form_view"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='categ_id']" position="after">
+                <field name="batas_harga"/>
                 <field name="masa_simpan_hari"/>
                 <field name="catatan_penyimpanan"/>
             </xpath>
@@ -31,7 +32,7 @@
         <field name="view_mode">tree,form</field>
         <field name="view_id" ref="view_bahan_baku_list"/>
         <field name="domain">[('categ_id.name', '=', 'Bahan Baku')]</field>
-        <field name="context">{'default_detailed_type': 'product'}</field>
+        <field name="context">{'default_detailed_type': 'product', 'gumijus_bahan_baku': True}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Belum ada bahan baku</p>
             <p>Tambahkan bahan baku beserta satuan, harga pokok, dan masa simpan.</p>
