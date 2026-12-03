@@ -6,6 +6,7 @@
     'author': 'IF3141 - Kelompok 01 K02',
     'license': 'LGPL-3',
     'depends': ['base', 'web', 'stock', 'mrp'],
+    'external_dependencies': {'python': ['numpy']},
     'data': [
         'security/gumijus_security.xml',
         'security/ir.model.access.csv',

@@ -103,43 +103,68 @@
             <form string="Pelatihan Ulang Model">
                 <header>
                     <button name="action_latih" type="object" string="Latih Ulang Model"
-                            class="btn-primary"/>
-                    <button name="action_simpan_versi" type="object"
-                            string="Simpan Versi Model"/>
-                    <field name="status" widget="statusbar" statusbar_visible="draft,selesai"/>
+                            class="btn-primary" invisible="status != 'draft'"
+                            groups="gumijus_prediction.group_gumijus_pengembang"/>
+                    <button name="action_simpan_versi" type="object" string="Simpan Versi Model"
+                            invisible="status != 'diuji'" groups="gumijus_prediction.group_gumijus_pengembang"/>
+                    <button name="action_export_model" type="object" string="Unduh Parameter Model"
+                            invisible="not model_version_id"
+                            groups="gumijus_prediction.group_gumijus_pengembang"/>
+                    <field name="status" widget="statusbar" statusbar_visible="draft,diuji,ditolak,selesai"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
-                        <h1><field name="name" placeholder="Nama pelatihan"/></h1>
+                        <h1><field name="name" readonly="status != 'draft'"/></h1>
                     </div>
                     <group>
                         <group>
-                            <field name="tanggal"/>
-                            <field name="periode_data"/>
-                            <field name="versi_model"/>
+                            <field name="tanggal_mulai" readonly="status != 'draft'"/>
+                            <field name="tanggal_selesai" readonly="status != 'draft'"/>
+                            <field name="kalender_operasi" readonly="status != 'draft'"
+                                   placeholder="YYYY-MM-DD, satu tanggal per baris"/>
+                            <field name="weather_import_ids" widget="many2many_tags"
+                                   domain="[('jenis_berkas', '=', 'cuaca'), ('status', '=', 'valid')]"
+                                   options="{'no_create': True}" readonly="status != 'draft'"
+                                   groups="gumijus_prediction.group_gumijus_pengembang"/>
+                            <field name="roster_preview"/>
                         </group>
                         <group>
-                            <field name="split_train"/>
-                            <field name="split_test"/>
-                            <field name="total_data"/>
+                            <field name="versi_model" readonly="status != 'draft'"/>
+                            <field name="versi_aktif"/>
+                            <field name="periode_data" readonly="1" invisible="status == 'draft'"/>
+                            <field name="tanggal" readonly="1"/>
+                            <field name="split_train" readonly="1"/>
+                            <field name="split_test" readonly="1"/>
+                            <field name="total_data" readonly="1"/>
+                            <field name="jumlah_latih" readonly="1"/>
+                            <field name="jumlah_uji" readonly="1"/>
+                            <field name="tanggal_cutoff" readonly="1"/>
                         </group>
                     </group>
-                    <group string="WAPE per Cabang pada Data Uji (20%)">
-                        <field name="line_ids" nolabel="1">
-                            <tree editable="bottom">
-                                <field name="id_cabang"/>
-                                <field name="nilai_wape" string="WAPE (%)"/>
-                                <field name="ambang_batas" string="Batas (%)"/>
-                                <field name="status" widget="badge"
-                                       decoration-danger="status == 'retrain'"
-                                       decoration-success="status == 'ok'"/>
-                            </tree>
-                        </field>
+                    <group invisible="not alasan_penolakan">
+                        <field name="alasan_penolakan" readonly="1"/>
                     </group>
-                    <div class="alert alert-info" role="alert">
-                        Data dipisah secara kronologis: 80% data latih dan 20% data uji.
-                        Status perlu pelatihan ulang diberikan jika WAPE melebihi ambang 25%.
+                    <field name="model_version_id" invisible="1"
+                           groups="gumijus_prediction.group_gumijus_pengembang"/>
+                    <div class="text-muted" invisible="status == 'draft'">
+                        WAPE holdout memakai data uji kronologis. Evaluasi sintetis tidak mengukur akurasi produksi (F-11).
                     </div>
+                    <separator string="WAPE Holdout per Cabang (20%)"/>
+                    <field name="line_ids" readonly="1">
+                        <tree create="0" edit="0" delete="0">
+                            <field name="id_cabang"/>
+                            <field name="dihitung" column_invisible="True"/>
+                            <field name="terukur" column_invisible="True"/>
+                            <field name="sales_terukur" column_invisible="True"/>
+                            <field name="nilai_wape" invisible="dihitung and not terukur" string="WAPE Bahan (%)"/>
+                            <field name="sales_wape" invisible="not sales_terukur"/>
+                            <field name="ambang_batas"/>
+                            <field name="status" widget="badge"
+                                   decoration-danger="status in ('retrain', 'tidak_terukur')"
+                                   decoration-success="status == 'ok'"/>
+                            <field name="alasan"/>
+                        </tree>
+                    </field>
                 </sheet>
             </form>
         </field>

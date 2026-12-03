@@ -1,7 +1,13 @@
-from datetime import date
+import hashlib
+import json
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from odoo import api, models
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
+
+from .. import regression
+from .prediction_inputs import _number
 
 
 class GumijusServiceMasterDanStok(models.AbstractModel):
@@ -308,20 +314,130 @@ class GumijusServicePrediksi(models.AbstractModel):
 
     @api.model
     def hitung_kebutuhan_bahan(self, menu_id, estimasi_porsi):
-        bom = self.env['mrp.bom'].search(
-            [('product_tmpl_id', '=', menu_id)], limit=1)
-        hasil = []
-        for line in bom.bom_line_ids:
-            hasil.append({
-                'id_bahan': line.product_id.id,
-                'nama_bahan': line.product_id.name,
-                'kebutuhan_kotor': line.product_qty * estimasi_porsi,
-            })
-        return hasil
+        return self.env["gumijus.prediction.inputs"]._single_menu_quantities(
+            menu_id, estimasi_porsi)
 
     @api.model
     def hitung_rekomendasi_pengadaan(self, kebutuhan_kotor, stok_aktual):
         return max(0.0, kebutuhan_kotor - stok_aktual)
+
+    @api.model
+    def _prediction_now(self):
+        """Server-side UTC clock. Only the test harness replaces this method."""
+        return datetime.now(timezone.utc).replace(tzinfo=None)
+
+    @api.model
+    def _prediksi_harian(self, branch_id, model, weather):
+        rows = []
+        for menu_id, parameters in model["series"].items():
+            try:
+                outputs = regression.predict_series(parameters, weather)
+            except ValueError as exc:
+                raise ValidationError(f"Inferensi menu {menu_id} gagal: {exc}") from exc
+            rows.extend(
+                (day, branch_id, menu_id, _number(portions, "prediksi porsi", 0))
+                for day, portions in outputs
+            )
+        return sorted(rows)
+
+    @api.model
+    def _project_stock(self, requirements, opening):
+        balance = {ingredient: item["quantity"] for ingredient, item in opening.items()}
+        results = []
+        for row in sorted(requirements, key=lambda item: (item["date"], item["ingredient_id"])):
+            ingredient = row["ingredient_id"]
+            demand = row["quantity"]
+            start = balance[ingredient]
+            order = self.hitung_rekomendasi_pengadaan(demand, start)
+            # The shortfall is assumed to be supplied that day, leaving zero carryover.
+            ending = 0.0 if order else start - demand
+            balance[ingredient] = ending
+            results.append({**row, "opening": start, "procurement": order, "ending": ending})
+        return results
+
+    @api.model
+    def _recipe_factors(self, recipes):
+        return [
+            {
+                "menu": recipe["menu_variant_id"], "bom_id": recipe["bom_id"],
+                "batch": recipe["batch_output"], "menu_uom": recipe["menu_uom_id"],
+                "output_uom": recipe["output_uom_id"], "menu_to_output": recipe["menu_to_output"],
+                "lines": [{key: value for key, value in line.items() if key != "ingredient_name"}
+                          for line in recipe["lines"]],
+            }
+            for recipe in sorted(recipes, key=lambda item: item["menu_variant_id"])
+        ]
+
+    @api.model
+    def _prepare_prediction_run(self, run):
+        as_of = self._prediction_now()
+        decision_date = as_of.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("Asia/Jakarta")).date()
+        start, end = run.periode_mulai, run.periode_selesai
+        branch = run.id_cabang.id
+        if not start or not end or end < start:
+            raise ValidationError("Periode prediksi tidak valid.")
+        if start < decision_date:
+            raise ValidationError("Tanggal awal prediksi telah berlalu di Asia/Jakarta.")
+        model = self.env["gumijus.model.version"]._load_active_branch(branch)
+        if start <= date.fromisoformat(model["training"]["test_end"]):
+            raise ValidationError("Target harus setelah tanggal terakhir data pengembangan model.")
+        adapter = self.env["gumijus.prediction.inputs"]
+        days = [start + timedelta(days=index) for index in range((end - start).days + 1)]
+        forecasts = adapter._forecast(branch, days, as_of, run.forecast_source, strict_as_of=True)
+        predictions = self._prediksi_harian(branch, model, forecasts)
+        converted = adapter._gross_requirements(predictions)
+        requirements = converted["requirements"]
+        units = {row["ingredient_id"]: row["uom_id"] for row in requirements}
+        if set(units) != set(model["roster"]["materials"]):
+            raise ValidationError("Cakupan bahan dari BoM berbeda dari roster bahan paket aktif.")
+        opening = adapter._opening_stock(branch, units, start, as_of, decision_date=decision_date)
+        recipes = list(converted["recipes"].values())
+        warnings = []
+        changes = self._recipe_factors(recipes) != self._recipe_factors(model["evaluated_recipes"])
+        if changes:
+            warnings.append("Faktor atau referensi resep berubah sejak evaluasi. WAPE lama belum diverifikasi ulang.")
+        oldest = max(item["age_days"] for item in opening.values())
+        age_limit = self.env["ir.config_parameter"].sudo().get_param("gumijus.f09.max_stock_age_days")
+        if age_limit:
+            if not age_limit.isdecimal():
+                raise ValidationError("Batas umur closing F-09 harus berupa jumlah hari nonnegatif.")
+            if oldest > int(age_limit):
+                raise ValidationError("Umur stok pembuka melewati batas yang ditetapkan.")
+        if oldest > 1 or start > decision_date:
+            warnings.append(f"Closing tertua berjarak {oldest} hari dari awal periode. Proyeksi mengasumsikan saldo tidak berubah selama jeda.")
+        if start == decision_date:
+            warnings.append("Prediksi hari ini mencakup kebutuhan satu hari penuh berdasarkan closing sebelum hari ini.")
+
+        uom_labels = {unit.id: unit.name for unit in self.env["uom.uom"].browse(sorted(set(units.values())))}
+        projection = self._project_stock(requirements, opening)
+        computation = {
+            "model_sha256": model["sha256"], "branch_id": branch, "roster": model["roster"],
+            "period": [start, end], "weather": [
+                [row["date"], row["temperature"], row["rainfall"]] for row in forecasts
+            ],
+            "recipes": self._recipe_factors(recipes),
+            "opening": [[key, row["uom_id"], row["quantity"]] for key, row in sorted(opening.items())],
+            "projection": "same_day_shortfall_supply",
+        }
+
+        def canonical(value):
+            return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False,
+                              separators=(",", ":"), default=lambda item: item.isoformat())
+
+        snapshot = json.loads(canonical({
+            **computation, "as_of_utc": as_of.isoformat() + "Z",
+            "model_version_id": model["model_version_id"], "version": model["version"],
+            "development_period": model["training"], "forecast_revisions": forecasts,
+            "recipe_snapshots": recipes, "recipe_changed": changes, "opening_snapshots": list(opening.values()),
+            "units": [{"id": key, "label": value} for key, value in sorted(uom_labels.items())],
+            "warnings": warnings,
+        }))
+        fingerprint = hashlib.sha256(canonical(computation).encode("utf-8")).hexdigest()
+        return {
+            "as_of": as_of, "version": model["version"], "model_version_id": model["model_version_id"],
+            "predictions": predictions, "projection": projection, "unit_labels": uom_labels,
+            "snapshot": snapshot, "fingerprint": fingerprint, "warnings": warnings,
+        }
 
 
 class GumijusServiceDashboard(models.AbstractModel):
@@ -408,7 +524,7 @@ class GumijusServiceEvaluasiDanModel(models.AbstractModel):
             'wape_per_cabang': [
                 {
                     'id_cabang': line.id_cabang.id,
-                    'nilai_wape': line.nilai_wape,
+                    'nilai_wape': line.nilai_wape if line.status != 'tidak_terukur' else None,
                     'status': line.status,
                 }
                 for line in pelatihan.line_ids
@@ -418,7 +534,9 @@ class GumijusServiceEvaluasiDanModel(models.AbstractModel):
     @api.model
     def perbarui_parameter(self, pelatihan_id, versi_model=False):
         pelatihan = self.env['gumijus.pelatihan'].browse(pelatihan_id)
-        if versi_model:
-            pelatihan.versi_model = versi_model
+        pelatihan._lock_training('write')
+        pelatihan.ensure_one()
+        if versi_model and versi_model != pelatihan.versi_model:
+            raise ValidationError('Argumen versi harus sama dengan identitas kandidat.')
         pelatihan.action_simpan_versi()
         return pelatihan.versi_model

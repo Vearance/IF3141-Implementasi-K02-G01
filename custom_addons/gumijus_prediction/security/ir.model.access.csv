@@ -33,3 +33,9 @@ access_pelatihan_line_pengembang,pelatihan line pengembang,model_gumijus_pelatih
 access_pelatihan_line_pjo,pelatihan line pjo,model_gumijus_pelatihan_line,group_gumijus_pjo,1,0,0,0
 access_pelatihan_cofounder,pelatihan cofounder,model_gumijus_pelatihan,group_gumijus_cofounder,1,0,0,0
 access_pelatihan_line_cofounder,pelatihan line cofounder,model_gumijus_pelatihan_line,group_gumijus_cofounder,1,0,0,0
+access_forecast_pjo,forecast pjo,model_gumijus_cuaca_prakiraan,group_gumijus_pjo,1,0,0,0
+access_forecast_pengembang,forecast pengembang,model_gumijus_cuaca_prakiraan,group_gumijus_pengembang,1,0,1,0
+access_model_version_pengembang,model version pengembang,model_gumijus_model_version,group_gumijus_pengembang,1,0,0,0
+access_prediksi_menu_pjo,prediksi menu pjo,model_gumijus_prediksi_menu,group_gumijus_pjo,1,0,0,0
+access_prediksi_menu_cofounder,prediksi menu cofounder,model_gumijus_prediksi_menu,group_gumijus_cofounder,1,0,0,0
+access_prediksi_menu_pengembang,prediksi menu pengembang,model_gumijus_prediksi_menu,group_gumijus_pengembang,1,0,0,0

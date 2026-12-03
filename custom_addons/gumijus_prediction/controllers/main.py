@@ -1,11 +1,14 @@
 import csv
 import io
+import re
 
 from werkzeug.exceptions import Forbidden
 import xlsxwriter
 from odoo import http
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.http import request
+
+from .. import regression
 
 
 FORBIDDEN_PII_KEYWORDS = (
@@ -40,10 +43,13 @@ class GumijusExportController(http.Controller):
             ],
         )
 
-    def _xlsx_response(self, filename, header, rows):
+    def _xlsx_response(self, filename, header, rows, *, literal_text=False):
         self._pastikan_bebas_data_pribadi(header)
         output = io.BytesIO()
-        workbook = xlsxwriter.Workbook(output, {'in_memory': True})
+        options = {'in_memory': True}
+        if literal_text:
+            options.update(strings_to_formulas=False, strings_to_urls=False)
+        workbook = xlsxwriter.Workbook(output, options)
         sheet = workbook.add_worksheet('Data')
         header_fmt = workbook.add_format({'bold': True, 'bg_color': '#E8F5E9'})
         for col, title in enumerate(header):
@@ -112,14 +118,47 @@ class GumijusExportController(http.Controller):
             return self._xlsx_response('rekap_stok_gumijus.xlsx', header, rows)
         return self._csv_response('rekap_stok_gumijus.csv', header, rows)
 
+    @staticmethod
+    def _record_id(value):
+        if not isinstance(value, str) or not re.fullmatch(r'[1-9][0-9]{0,9}', value):
+            raise ValueError('ID ekspor tidak valid.')
+        ident = int(value)
+        if ident > 2147483647:
+            raise ValueError('ID ekspor tidak valid.')
+        return ident
+
+    @staticmethod
+    def _csv_literal(value):
+        if isinstance(value, str) and (
+            value.startswith(('\t', '\r', '\n')) or value.lstrip().startswith(('=', '+', '-', '@'))
+        ):
+            return "'" + value
+        return value
+
     @http.route('/gumijus/export/rekomendasi', type='http', auth='user', methods=['GET'])
-    def export_rekomendasi(self, format='csv', **kwargs):
+    def export_rekomendasi(self, format='csv', prediksi_id=None, ids=None, **kwargs):
         try:
             request.env['gumijus.service.dashboard'].periksa_hak_akses()
-        except AccessError as exc:
-            raise Forbidden(str(exc)) from exc
+            if format not in ('csv', 'xlsx') or (prediksi_id is None and ids is None):
+                raise ValueError('Format atau cakupan ekspor tidak valid.')
+            domain = []
+            if prediksi_id is not None:
+                run_id = self._record_id(prediksi_id)
+                if not request.env['gumijus.prediksi'].search_count([('id', '=', run_id)], limit=1):
+                    raise AccessError('Run tidak dapat dibaca.')
+                domain.append(('prediksi_id', '=', run_id))
+            selected = None
+            if ids is not None:
+                selected = {self._record_id(part) for part in ids.split(',')}
+                domain.append(('id', 'in', sorted(selected)))
+            records = request.env['gumijus.rekomendasi'].search(domain).sorted(
+                lambda row: (row.periode, row.id_cabang.id, row.id_bahan.id, row.id)
+            )
+            if not records or (selected is not None and set(records.ids) != selected):
+                raise AccessError('Baris ekspor kosong, di luar run, atau tidak dapat dibaca.')
+        except (AccessError, ValueError) as exc:
+            raise Forbidden('Cakupan ekspor tidak tersedia atau tidak diizinkan.') from exc
 
-        records = request.env['gumijus.rekomendasi'].search([])
         header = ['Periode', 'Cabang', 'Bahan Baku', 'Estimasi Kebutuhan',
                   'Stok Saat Ini', 'Rekomendasi Pengadaan', 'Satuan', 'Status']
         rows = [[
@@ -129,12 +168,40 @@ class GumijusExportController(http.Controller):
             rec.estimasi_kebutuhan,
             rec.stok_saat_ini,
             rec.rek_pengadaan,
-            rec.satuan.name or '',
+            rec.satuan_hasil or '',
             dict(rec._fields['status'].selection).get(rec.status, rec.status),
         ] for rec in records]
         if format == 'xlsx':
-            return self._xlsx_response('rekomendasi_pengadaan_gumijus.xlsx', header, rows)
-        return self._csv_response('rekomendasi_pengadaan_gumijus.csv', header, rows)
+            return self._xlsx_response('rekomendasi_pengadaan_gumijus.xlsx', header, rows, literal_text=True)
+        return self._csv_response(
+            'rekomendasi_pengadaan_gumijus.csv', header,
+            [[self._csv_literal(value) for value in row] for row in rows],
+        )
+
+    @http.route('/gumijus/export/model/<int:training_id>', type='http', auth='user', methods=['GET'])
+    def export_model(self, training_id, **kwargs):
+        training = request.env['gumijus.pelatihan']
+        try:
+            training._periksa_akses_pengembang()
+            record = training.search([('id', '=', training_id)], limit=1)
+            if not record or not record.model_version_id:
+                raise AccessError('Artefak pelatihan tidak tersedia.')
+            model = record.model_version_id
+            model.check_access_rights('read')
+            model.check_access_rule('read')
+            package = model._load_payload()
+            if package['version'] != model.version or model.pelatihan_id != record:
+                raise ValidationError('Identitas paket tidak sesuai.')
+            payload = regression.encode_package(package)
+        except (AccessError, ValidationError) as exc:
+            raise Forbidden('Artefak model tidak tersedia atau tidak diizinkan.') from exc
+        version = re.sub(r'[^A-Za-z0-9._-]', '_', model.version)[:80]
+        return request.make_response(payload, headers=[
+            ('Content-Type', 'application/json; charset=utf-8'),
+            ('Content-Disposition', f'attachment; filename="gumijus-model-{version}-{model.id}.json"'),
+            ('X-Content-Type-Options', 'nosniff'),
+            ('Cache-Control', 'private, no-store'),
+        ])
 
     @http.route('/gumijus/template/<string:jenis>', type='http', auth='user', methods=['GET'])
     def download_template(self, jenis, **kwargs):
