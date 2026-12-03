@@ -2018,6 +2018,88 @@ class MrpBomLine(models.Model):
                 raise ValidationError('Kuantitas bahan pada BoM tidak boleh negatif.')
 
 
+class StockMove(models.Model):
+    _inherit = 'stock.move'
+
+    gumijus_stok_harian_id = fields.Many2one(
+        'gumijus.stok.harian', string='Catatan Stok Gumijus',
+        readonly=True, copy=False, index=True, ondelete='restrict')
+    gumijus_receipt_synced = fields.Boolean(
+        string='Receipt Gumijus Tersinkron', default=False,
+        readonly=True, copy=False, index=True)
+
+
+class StockPicking(models.Model):
+    _inherit = 'stock.picking'
+
+    def _sync_gumijus_receipt_to_daily_stock(self):
+        stock_model = self.env['gumijus.stok.harian']
+        for picking in self.filtered(
+            lambda rec: rec.state == 'done'
+            and rec.picking_type_id.code == 'incoming'
+        ):
+            moves = picking.move_ids.filtered(
+                lambda rec: rec.state == 'done'
+                and not rec.gumijus_receipt_synced
+                and rec.product_id.product_tmpl_id.categ_id.name == 'Bahan Baku'
+            )
+            if not moves:
+                continue
+            warehouse = picking.picking_type_id.warehouse_id
+            if not warehouse:
+                raise UserError(
+                    'Receipt tidak dapat disinkronkan: tipe operasi belum terhubung '
+                    'ke gudang cabang.')
+            tanggal = fields.Datetime.context_timestamp(
+                picking, picking.date_done or fields.Datetime.now()).date()
+            for move in moves:
+                jumlah = move.product_uom._compute_quantity(
+                    move.quantity, move.product_id.uom_id)
+                if jumlah <= 0:
+                    continue
+
+                lock_key = '%s:%s:%s' % (warehouse.id, move.product_id.id, tanggal)
+                self.env.cr.execute(
+                    'SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
+                    (lock_key,),
+                )
+                domain = [
+                    ('tanggal', '=', tanggal),
+                    ('id_cabang', '=', warehouse.id),
+                    ('id_bahan', '=', move.product_id.id),
+                ]
+                catatan = stock_model.search(domain, limit=1)
+                if catatan:
+                    if catatan.status_closing == 'closing':
+                        raise UserError(
+                            'Receipt tidak dapat disinkronkan karena catatan stok '
+                            'hari ini sudah Closing. Minta PJO membuka Closing terlebih dahulu.')
+                    catatan.write({'jml_masuk': catatan.jml_masuk + jumlah})
+                else:
+                    sebelumnya = stock_model.search([
+                        ('id_cabang', '=', warehouse.id),
+                        ('id_bahan', '=', move.product_id.id),
+                        ('tanggal', '<', tanggal),
+                    ], order='tanggal desc, id desc', limit=1)
+                    catatan = stock_model.create({
+                        'tanggal': tanggal,
+                        'id_cabang': warehouse.id,
+                        'id_bahan': move.product_id.id,
+                        'saldo_awal': sebelumnya.sisa_stok if sebelumnya else 0.0,
+                        'jml_masuk': jumlah,
+                    })
+                move.write({
+                    'gumijus_stok_harian_id': catatan.id,
+                    'gumijus_receipt_synced': True,
+                })
+        return True
+
+    def button_validate(self):
+        result = super().button_validate()
+        self._sync_gumijus_receipt_to_daily_stock()
+        return result
+
+
 class ResUsers(models.Model):
     _inherit = 'res.users'
 

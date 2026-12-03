@@ -74,6 +74,44 @@ class TestStokHarianDanRekap(TransactionCase):
             'groups_id': [(6, 0, [group_user.id, group_pjo.id])],
         })
 
+    def test_f04_receipt_memperbarui_stok_harian_dan_rekap(self):
+        supplier_location = self.env.ref('stock.stock_location_suppliers')
+        picking = self.env['stock.picking'].create({
+            'picking_type_id': self.wh_tbi.in_type_id.id,
+            'location_id': supplier_location.id,
+            'location_dest_id': self.wh_tbi.lot_stock_id.id,
+            'move_ids': [(0, 0, {
+                'name': self.mangga.name,
+                'product_id': self.mangga.id,
+                'product_uom': self.mangga.uom_id.id,
+                'product_uom_qty': 6.0,
+                'location_id': supplier_location.id,
+                'location_dest_id': self.wh_tbi.lot_stock_id.id,
+            })],
+        })
+        picking.action_confirm()
+        picking.action_assign()
+        move = picking.move_ids
+        move.quantity = 6.0
+        picking.button_validate()
+
+        self.assertEqual(picking.state, 'done')
+        self.assertTrue(move.gumijus_receipt_synced)
+        catatan = move.gumijus_stok_harian_id
+        self.assertTrue(catatan)
+        self.assertEqual(catatan.id_cabang, self.wh_tbi)
+        self.assertEqual(catatan.id_bahan, self.mangga)
+        self.assertAlmostEqual(catatan.jml_masuk, 6.0, places=2)
+        self.assertAlmostEqual(catatan.sisa_stok, 6.0, places=2)
+
+        picking._sync_gumijus_receipt_to_daily_stock()
+        self.assertAlmostEqual(catatan.jml_masuk, 6.0, places=2)
+        rekap = self.env['gumijus.rekap.stok'].search([
+            ('id_cabang', '=', self.wh_tbi.id),
+            ('id_bahan', '=', self.mangga.id),
+        ], limit=1)
+        self.assertAlmostEqual(rekap.jml_masuk, 6.0, places=2)
+
     def test_skenario_normal_fr03_stok_harian_dan_closing(self):
         # Skenario Uji FR-03 Milestone 4: Saldo Awal 18,00 + Masuk 15,00 - Pakai 9,90 = 23,10
         catatan = self.env['gumijus.stok.harian'].with_user(self.user_staf_tbi).create({

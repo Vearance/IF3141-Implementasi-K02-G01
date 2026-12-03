@@ -97,7 +97,8 @@
                         </group>
                         <group>
                             <field name="saldo_awal" readonly="status_closing == 'closing'"/>
-                            <field name="jml_masuk" readonly="status_closing == 'closing'"/>
+                            <field name="jml_masuk" readonly="1"
+                                   help="Diisi otomatis dari Receipt Inventory yang sudah divalidasi."/>
                             <field name="jml_pakai" readonly="status_closing == 'closing'"/>
                             <field name="sisa_stok"/>
                             <field name="satuan"/>
@@ -114,7 +115,8 @@
                                placeholder="Catatan operasional atau penyesuaian stok harian..."/>
                     </group>
                     <div class="alert alert-info" role="alert" invisible="status_closing == 'closing'">
-                        Sisa stok dihitung otomatis dari <strong>Saldo Awal + Jumlah Masuk - Jumlah Pakai</strong>.
+                        Jumlah Masuk diisi otomatis dari Receipt Inventory yang sudah divalidasi.
+                        Sisa stok dihitung dari <strong>Saldo Awal + Jumlah Masuk - Jumlah Pakai</strong>.
                         Seluruh nilai kuantitas dan sisa stok wajib tidak negatif (QR-01). Tekan
                         <strong>Tandai Closing</strong> pada akhir operasional cabang untuk mengunci catatan harian.
                     </div>
@@ -167,7 +169,7 @@
                 </header>
                 <field name="id_cabang" string="Cabang"/>
                 <field name="id_bahan" string="Bahan Baku"/>
-                <field name="jml_masuk" sum="Total Masuk"/>
+                <field name="jml_masuk" sum="Total Masuk" readonly="1"/>
                 <field name="jml_pakai" sum="Total Pakai"/>
                 <field name="sisa_stok" sum="Total Sisa Stok"/>
                 <field name="satuan"/>
