@@ -26,7 +26,7 @@ access_rekomendasi_cofounder,rekomendasi cofounder,model_gumijus_rekomendasi,gro
 access_rekomendasi_pengembang,rekomendasi pengembang,model_gumijus_rekomendasi,group_gumijus_pengembang,1,0,0,0
 access_evaluasi_pjo,evaluasi pjo,model_gumijus_evaluasi,group_gumijus_pjo,1,0,0,0
 access_evaluasi_cofounder,evaluasi cofounder,model_gumijus_evaluasi,group_gumijus_cofounder,1,0,0,0
-access_evaluasi_pengembang,evaluasi pengembang,model_gumijus_evaluasi,group_gumijus_pengembang,1,1,1,1
+access_evaluasi_pengembang,evaluasi pengembang,model_gumijus_evaluasi,group_gumijus_pengembang,1,0,0,0
 access_pelatihan_pengembang,pelatihan pengembang,model_gumijus_pelatihan,group_gumijus_pengembang,1,1,1,1
 access_pelatihan_pjo,pelatihan pjo,model_gumijus_pelatihan,group_gumijus_pjo,1,0,0,0
 access_pelatihan_line_pengembang,pelatihan line pengembang,model_gumijus_pelatihan_line,group_gumijus_pengembang,1,1,1,1
@@ -39,3 +39,6 @@ access_model_version_pengembang,model version pengembang,model_gumijus_model_ver
 access_prediksi_menu_pjo,prediksi menu pjo,model_gumijus_prediksi_menu,group_gumijus_pjo,1,0,0,0
 access_prediksi_menu_cofounder,prediksi menu cofounder,model_gumijus_prediksi_menu,group_gumijus_cofounder,1,0,0,0
 access_prediksi_menu_pengembang,prediksi menu pengembang,model_gumijus_prediksi_menu,group_gumijus_pengembang,1,0,0,0
+access_evaluasi_wizard_pjo,evaluasi wizard pjo,model_gumijus_evaluasi_wizard,group_gumijus_pjo,1,1,1,1
+access_evaluasi_wizard_cofounder,evaluasi wizard cofounder,model_gumijus_evaluasi_wizard,group_gumijus_cofounder,1,1,1,1
+access_evaluasi_wizard_pengembang,evaluasi wizard pengembang,model_gumijus_evaluasi_wizard,group_gumijus_pengembang,1,1,1,1

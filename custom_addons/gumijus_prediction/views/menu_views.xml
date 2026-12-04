@@ -42,6 +42,9 @@
     <menuitem id="menu_dashboard" name="Dashboard Estimasi Kebutuhan"
               parent="menu_gumijus_monitoring" action="action_dashboard" sequence="10"
               groups="group_gumijus_pjo,group_gumijus_cofounder"/>
+    <menuitem id="menu_evaluasi_hitung" name="Hitung Evaluasi"
+              parent="menu_gumijus_monitoring" action="action_evaluasi_wizard" sequence="15"
+              groups="group_gumijus_pjo,group_gumijus_cofounder,group_gumijus_pengembang"/>
     <menuitem id="menu_evaluasi" name="Evaluasi Akurasi"
               parent="menu_gumijus_monitoring" action="action_evaluasi" sequence="20"
               groups="group_gumijus_pjo,group_gumijus_cofounder,group_gumijus_pengembang"/>
