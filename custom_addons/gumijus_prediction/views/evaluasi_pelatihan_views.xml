@@ -64,6 +64,8 @@
                 <field name="id_cabang"/>
                 <field name="total_aktual" type="measure"/>
                 <field name="total_prediksi" type="measure"/>
+                <field name="nilai_wape" type="measure"/>
+                <field name="variance" type="measure"/>
             </graph>
         </field>
     </record>
