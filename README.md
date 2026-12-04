@@ -1,152 +1,108 @@
-# IF3141 Sistem Informasi — Template Odoo
+#  Sistem Pengelolaan Persediaan dan Prediksi Kebutuhan Bahan Baku Gumijus — G01-K02
 
-Template tugas besar IF3141: Odoo 17 + PostgreSQL 16 lewat Docker. Yang Anda buat adalah **modul (addon)** Odoo. Contoh modul yang benar ada di `custom_addons/starter_cats`.
+## Identitas Kelompok
+
+| NIM | Nama |
+|---|---|
+| 13524047 | Muhammad Jordan Ferimeison |
+| 13524053 | Muhammad Haris Putra S |
+| 13524101 | Philipp Hamara |
+| 13524122 | Nathaniel Christian |
+| 13524146 | Leonardus Brain Fatolosja |
+
+## Deskripsi Sistem
+
+Sistem Informasi Gumijus dikembangkan untuk membantu pengelolaan persediaan bahan baku pada beberapa cabang. Sistem menggunakan Odoo 17 dengan modul Inventory dan Manufacturing sebagai dasar pengelolaan produk, penerimaan barang, serta *Bill of Materials* (BoM). Modul khusus Gumijus menambahkan pengelolaan data bahan baku dan resep, pencatatan pemakaian serta *closing* stok harian, dan rekapitulasi stok per cabang.
+
+Sistem juga menyediakan alur impor dan validasi data penjualan, cuaca, stok, dan BoM untuk menyiapkan dataset prediksi. Hasil pengolahan dapat digunakan untuk menjalankan prediksi kebutuhan dan menghasilkan rekomendasi pengadaan, yang selanjutnya ditampilkan pada dashboard dan laporan evaluasi akurasi model. Data rekomendasi berfungsi sebagai pendukung keputusan; keputusan pengadaan tetap dilakukan oleh pihak operasional.
 
 ## Prasyarat
 
-- Docker (Docker Desktop di Windows/Mac) dan Git
-- Python 3.11 — opsional, hanya untuk lint/IDE (bukan untuk menjalankan Odoo)
+- Docker Desktop dan Docker Compose
+- Git
+- Peramban web modern
+- Salinan berkas `.env.example` sebagai `.env`
 
-## Quick Start
+Python lokal tidak diperlukan untuk menjalankan Odoo. Seluruh layanan aplikasi berjalan melalui Docker Compose.
 
-```bash
-cp .env.example .env        # Windows: copy .env.example .env
-# ubah POSTGRES_PASSWORD di .env
-docker compose up -d
-```
+## Cara Menjalankan Sistem
 
-Buka http://localhost:8069. Pada start pertama Odoo membuat database `odoo_app` (nama dari `ODOO_DB_NAME`); tunggu beberapa saat sampai halaman login muncul. Login awal: `admin` / `admin`. **Ganti password admin** setelah login.
+Jalankan langkah-langkah berikut dari direktori utama repository. Tabel mencantumkan hasil yang diharapkan dan nama berkas tangkapan layar untuk dokumentasi. Simpan tangkapan layar aktual ke `docs/screenshots/` dengan nama yang tercantum.
 
-## Commands
+| Langkah | Perintah / tindakan | Hasil yang diharapkan | Berkas tangkapan layar |
+|---|---|---|---|
+| 1. Siapkan konfigurasi | Salin `.env.example` menjadi `.env`, lalu isi `POSTGRES_PASSWORD` dengan kata sandi lokal yang kuat. Windows PowerShell: `Copy-Item .env.example .env`. | Berkas `.env` tersedia dan berisi konfigurasi database lokal. Jangan unggah `.env` ke repository. | `docs/screenshots/01-env-ready.png` — konfigurasi tersedia; sensor nilai rahasia sebelum mengambil gambar. |
+| 2. Jalankan layanan | `docker compose up -d` | Container `db` dan `web` aktif. Periksa dengan `docker compose ps`; database seharusnya berstatus `healthy`. | `docs/screenshots/02-containers-running.png` — keluaran `docker compose ps` dengan layanan aktif. |
+| 3. Masuk ke Odoo | Buka <http://localhost:8069>. Pada database baru, gunakan `admin` / `admin`. | Halaman Odoo terbuka dan pengguna dapat masuk. Ganti kata sandi admin untuk penggunaan lokal selain demo. | `docs/screenshots/03-odoo-login.png` — halaman awal Odoo setelah berhasil masuk. |
+| 4. Pasang modul Gumijus | Jalankan `docker compose run --rm web odoo -d odoo_app -i gumijus_prediction --stop-after-init`. Setelah proses selesai, jalankan `docker compose restart web`. | Modul **Gumijus Prediction and Operations** terpasang dan menu Gumijus tersedia setelah memuat ulang Odoo. | `docs/screenshots/04-gumijus-installed.png` — menu Gumijus terlihat di Odoo. |
+| 5. Muat data dan akun demo | Gunakan salah satu perintah di bawah. | Terminal menampilkan `SEED DONE`. Data contoh, cabang, serta akun demo tersedia untuk dicoba. | `docs/screenshots/05-demo-seeded.png` — keluaran seed yang menunjukkan `SEED DONE`; jangan tampilkan data rahasia. |
+| 6. Uji akun peran | Keluar dari akun admin, lalu masuk dengan kredensial pada bagian [Akun Demo](#akun-demo-untuk-pengujian-peran). Ulangi untuk tiap peran yang diuji. | Menu dan operasi Gumijus tersedia sesuai peran; Staf Cabang hanya melihat catatan stok untuk cabang tugasnya. | `docs/screenshots/06-role-access.png` — contoh tampilan setelah login dengan akun demo; ambil gambar terpisah bila mendokumentasikan tiap peran. |
 
-| Keperluan | Perintah |
-|---|---|
-| Mulai | `docker compose up -d` |
-| Lihat log | `docker compose logs -f web` |
-| Berhenti (data tetap) | `docker compose down` |
-| Berhenti dan **MENGHAPUS data** | `docker compose down -v` |
-| Setelah mengubah Python | `docker compose restart web` |
-| Install modul | `docker compose run --rm web odoo -d odoo_app -i gumijus_prediction --stop-after-init` |
-| Upgrade modul | `docker compose run --rm web odoo -d odoo_app -u gumijus_prediction --stop-after-init` |
-| Test modul | `docker compose run --rm web odoo -d odoo_test -i gumijus_prediction --test-enable --test-tags /gumijus_prediction --stop-after-init --without-demo=all` |
-| Backup database | `./scripts/export_db.sh` (Windows: `scripts\export_db.cmd`) |
-| Restore database | `./scripts/import_db.sh` (Windows: `scripts\import_db.cmd`) |
+### Memuat akun dan data demo
 
-Catatan:
+Seed harus dijalankan **setelah modul Gumijus terpasang**. Seed mengatur ulang kata sandi admin lokal menjadi `admin`, membuat data contoh, dan membuat akun demo dengan kata sandi `gumijus123`. Gunakan hanya pada database development/demo.
 
-- Gunakan `docker compose run --rm web odoo ...`, bukan `exec`: hanya `run` melewati entrypoint yang memasang koneksi database dari `.env`.
-- Perubahan file XML dan Python dimuat ulang otomatis (`--dev=reload,xml`); perubahan model (field baru) tetap perlu **Upgrade modul**.
-- Menjalankan test untuk kedua kalinya pada `odoo_test` yang sama: ganti `-i` dengan `-u`.
-- Backup menyimpan dump database dan filestore ke `dump/` (tidak di-commit). Restore **menimpa** database `ODOO_DB_NAME`; jika restore gagal, skrip berhenti dengan kode error dan `web` dibiarkan mati. Dump harus dipulihkan ke nama database yang sama dengan saat di-export, karena filestore Odoo disimpan per nama database.
-
-## Data: XML untuk tim, dump untuk pribadi
-
-- Data awal atau referensi yang dipakai bersama tim (jenis, kategori, konfigurasi) ditulis sebagai **XML** di modul: `data/` (mis. `noupdate="1"`) dan `demo/` untuk data contoh. XML masuk git, bisa di-review, dan hasilnya sama di setiap mesin. Lihat `custom_addons/starter_cats/data/seed_data.xml`.
-- **Dump database** (`scripts/export_db`) hanya untuk backup pribadi atau memindahkan state sementara. Dump tidak di-commit dan tidak bisa di-review.
-
-## Struktur folder
-
-| Path | Isi |
-|---|---|
-| `custom_addons/` | Modul Anda (di-mount ke `/mnt/extras-addons`) |
-| `config/odoo.conf` | Konfigurasi Odoo untuk development |
-| `config/odoo.prod.conf.example` | Contoh konfigurasi deployment (tidak dipakai compose) |
-| `dump/` | Hasil backup (di-ignore git) |
-| `scripts/` | Skrip backup/restore (`.sh` dan `.cmd`) |
-| `docs/` | Daftar bab guide |
-| `DATA.md` | Pemetaan data pribadi untuk sistem Anda |
-| `.env.example` | Contoh variabel lingkungan; salin ke `.env` |
-
-## Modul Gumijus: `gumijus_prediction`
-
-Modul utama Sistem Pengelolaan Persediaan dan Prediksi Kebutuhan Bahan Baku Gumijus berada di `custom_addons/gumijus_prediction`. Modul ini mencakup autentikasi dan pembatasan akses per peran/cabang, master bahan baku dan BoM, stok harian dan rekap per cabang, impor dataset penjualan/cuaca, prediksi dan rekomendasi pengadaan, dashboard, evaluasi akurasi, serta pelatihan ulang model.
-
-Alur akses peran, pemakaian stok harian, dan rekapitulasi stok (F-01/F-05/F-06):
-
-1. **Login dan Pembatasan Akses per Peran (F-01)** menyajikan halaman login Sistem Informasi Gumijus serta membatasi akses menu, layar, aksi, dan endpoint berdasarkan empat peran (`JB-01` Co-founder, `JB-02` Penanggung Jawab Operasional, `JB-04` Staf Cabang, dan `JB-05` Pengembang Model Prediksi). Staf Cabang diisolasi ke cabang penugasannya (`gumijus_cabang_id`), dashboard dan rekomendasi pengadaan hanya dapat diakses oleh `JB-01` serta `JB-02`, dan data kontak pribadi pemasok maupun berkas ekspor dilindungi sesuai ketentuan privasi data (`CR-02`).
-2. **Pencatatan Pemakaian Harian dan Closing (F-05 / S-06)** menghitung sisa stok otomatis (`saldo_awal + jml_masuk - jml_pakai`), mengisi saldo awal dari sisa stok hari sebelumnya, menolak kuantitas negatif maupun duplikasi catatan pada kombinasi tanggal-cabang-bahan yang sama, serta mengunci catatan setelah tombol **Tandai Closing** ditekan (pembukaan kembali hanya diizinkan bagi `JB-02`).
-3. **Rekapitulasi Stok per Cabang dan Ekspor (F-06 / S-07)** mengagregasi total jumlah masuk, jumlah pakai, sisa stok terkini, tanggal pembaruan terakhir, serta status ketersediaan bahan per cabang dan bahan baku, lengkap dengan ekspor ke berkas `.csv` maupun `.xlsx` sesuai hak akses cabang pengguna.
-
-Kredensial akun demo (setelah menjalankan `scripts/seed_demo_data.py`, kata sandi seluruh akun peran: `gumijus123`):
-
-| Peran | Login | Cabang |
-|---|---|---|
-| Co-founder (`JB-01`) | `cofounder` | Semua Cabang (Monitoring) |
-| Penanggung Jawab Operasional (`JB-02`) | `pjo` | Semua Cabang |
-| Staf Cabang (`JB-04`) | `staf_tubagus`, `staf_sukajadi`, `staf_buahbatu`, `staf_gegerkalong` | Masing-masing cabang (`TBI`, `SKJ`, `BBT`, `GKL`) |
-| Pengembang Model Prediksi (`JB-05`) | `pengembang` | Semua Cabang (Dataset & Model) |
-
-Alur impor dan pengolahan dataset (F-07/F-08):
-
-1. **Impor Berkas Data** menerima berkas `.csv` atau `.xlsx` untuk data penjualan, cuaca, serta stok dan BoM. Validasi menolak berkas dengan kolom wajib yang hilang, tanggal tidak valid, referensi cabang/menu yang tidak ditemukan, atau kuantitas negatif. Berkas yang ditolak tidak masuk ke dataset.
-2. **Pengolahan dan Penggabungan Dataset** membersihkan nilai tidak valid, menghapus duplikat, lalu menggabungkan penjualan dengan cuaca berdasarkan tanggal dan cabang.
-3. **Pratinjau Dataset** menampilkan dataset terstruktur yang siap dipakai proses prediksi. Data stok dan BoM tetap tersimpan sebagai referensi terpisah di menu **Referensi Stok dan BoM**.
-
-Kolom wajib:
-
-| Jenis berkas | Kolom |
-|---|---|
-| Penjualan | `tanggal`, `id_cabang`, `id_menu`, `jumlah_terjual` |
-| Cuaca | `tanggal`, `id_cabang`, `suhu`, `curah_hujan` |
-| Stok dan BoM | `id_bahan`, `kuantitas_per_porsi`, `stok` |
-
-Template CSV dapat diunduh dari tombol **Unduh Template** pada formulir impor.
-
-Alur dashboard dan evaluasi akurasi (F-10/F-11):
-
-1. **Dashboard Estimasi dan Status Pasokan (F-10 / S-12)** hanya dapat dibuka `JB-01` dan `JB-02`. Dashboard memuat kartu ringkasan, tren estimasi per cabang, indikator cuaca, ringkasan stok (`Aman`, `Perlu Pengadaan`, `Kritis`), status model, dan tabel rekomendasi, dengan filter cabang, periode, dan bahan baku. Status model mengikuti evaluasi terbaru setiap cabang yang dipilih; filter tanpa data menampilkan keadaan kosong tanpa galat.
-2. **Evaluasi Akurasi Model (F-11 / S-13)** dihitung lewat menu **Monitoring Model > Hitung Evaluasi** (`JB-01`, `JB-02`, `JB-05`; Staf Cabang ditolak). Sistem membandingkan rekomendasi prediksi terverifikasi (run terbaru per cabang-bahan-hari) dengan pemakaian aktual dari stok harian, lalu menyimpan total aktual, total prediksi, variance, dan WAPE per cabang terhadap ambang 25%. WAPE = Σ|prediksi − aktual| ÷ Σ aktual × 100% atas pasangan bahan-hari, bukan dari total. Cabang tanpa pasangan data tidak menghasilkan baris. Laporan memiliki grafik deviasi (variance) per cabang, dengan ukuran Total Aktual, Total Prediksi, atau WAPE yang dapat dipilih, serta ekspor `.csv`/`.xlsx`; baris evaluasi tidak dapat dibuat atau diubah manual (`scripts/seed_demo_data.py` hanya mengisi contoh demo).
-
-Pasang modul:
-
-```bash
-docker compose run --rm web odoo -d odoo_app -i gumijus_prediction --stop-after-init
-```
-
-Data demo untuk screenshot dapat dimuat melalui script Odoo shell:
+Di Git Bash atau WSL:
 
 ```bash
 docker compose run --rm -T web odoo shell -d odoo_app < scripts/seed_demo_data.py
 ```
 
-Script tersebut membuat data contoh dan mengatur password user demo; gunakan hanya pada database development.
+Di Windows PowerShell, perintah berikut menghapus karakter BOM awal bila ada sebelum mengirim isi skrip ke Odoo shell:
 
-## Modul starter: `starter_cats`
-
-Contoh modul (domain kucing) berisi model dengan chatter, state machine dengan guard, constraint, group + ACL + record rule, view `<tree>`/form/search, data awal (`noupdate`), data demo, dan test. Modul ini hanya contoh; untuk tugas besar, gunakan `gumijus_prediction`. Bila modul belum muncul di **Apps**, pilih **Update Apps List**.
-
-## IDE dan lint
-
-Salin source Odoo agar editor bisa autocomplete (hanya file yang dibutuhkan, ±70 MB; folder di-ignore git):
-
-```bash
-mkdir .odoo-src
-docker compose run --rm -T --no-deps --entrypoint tar web cf - -C /usr/lib/python3/dist-packages --exclude=static --exclude=i18n --exclude=i18n_extra --exclude='l10n_*' --exclude='*.po' --exclude='*.pot' --exclude=demo --exclude=__pycache__ odoo | tar xf - -C .odoo-src
+```powershell
+$seed = [System.IO.File]::ReadAllText((Resolve-Path 'scripts/seed_demo_data.py')).TrimStart([char]0xFEFF)
+$seed | docker compose run --rm -T web odoo shell -d odoo_app
 ```
 
-Karena `.vscode/` di-ignore, tambahkan sendiri di settings editor, mis. VS Code:
+> **Peringatan:** seed mengisi atau memperbarui data demo pada database `odoo_app`, menetapkan ulang kata sandi admin, dan menggunakan kata sandi bersama untuk akun demo. Jangan jalankan pada database produksi atau database yang berisi data penting tanpa backup.
 
-```json
-{ "python.analysis.extraPaths": ["./.odoo-src"] }
-```
+## Akun Demo untuk Pengujian Peran
 
-Lint (opsional, perlu Python 3.11):
+Kredensial berikut dibuat oleh `scripts/seed_demo_data.py`. Kata sandi seluruh akun demo Gumijus adalah **`gumijus123`**.
 
-```bash
-python3.11 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-pylint --rcfile=.pylintrc custom_addons/starter_cats
-```
+| Peran | Login | Cabang / cakupan |
+|---|---|---|
+| Co-founder (`JB-01`) | `cofounder` | Pemantauan seluruh cabang |
+| Penanggung Jawab Operasional (`JB-02`) | `pjo` | Operasional seluruh cabang |
+| Staf Cabang (`JB-04`) | `staf_tubagus` | Tubagus Ismail (`TBI`) |
+| Staf Cabang (`JB-04`) | `staf_sukajadi` | Sukajadi (`SKJ`) |
+| Staf Cabang (`JB-04`) | `staf_buahbatu` | Buah Batu (`BBT`) |
+| Staf Cabang (`JB-04`) | `staf_gegerkalong` | Gegerkalong (`GKL`) |
+| Pengembang Model Prediksi (`JB-05`) | `pengembang` | Dataset dan model |
 
-## Troubleshooting
+Untuk database baru, akun administrator awal Odoo adalah `admin` / `admin`. Administrator digunakan untuk instalasi dan konfigurasi; untuk menguji pembatasan peran, masuk menggunakan akun demo di atas. Kredensial tersebut hanya untuk demonstrasi lokal dan harus diganti atau dihapus sebelum deployment.
 
-- **Port 8069 terpakai**: ubah `ODOO_PORT` di `.env`, lalu `docker compose up -d`.
-- **Docker belum menyala**: jalankan Docker Desktop / daemon dulu.
-- **`variable is missing a value`**: `.env` belum dibuat atau belum diisi.
-- **Skrip `.sh` error `Permission denied` atau `\r`**: jalankan `chmod +x scripts/*.sh`; pastikan file memakai LF (`.gitattributes` sudah mengaturnya, clone ulang bila perlu).
-- **Windows**: gunakan skrip `.cmd` dari Command Prompt, atau jalankan `.sh` di WSL.
-- **Modul tidak muncul di Apps**: aktifkan Developer Mode, lalu **Apps → Update Apps List**.
+## Fitur dan Cakupan
 
-## Keamanan: development vs deployment
+- **Manajemen Data Bahan Baku (F-02):** pengelolaan master produk bahan baku melalui Odoo.
+- **Manajemen Resep (BoM) (F-03):** pengelolaan bahan dan kuantitas resep menu melalui Manufacturing.
+- **Pencatatan Penerimaan Bahan Baku (F-04):** Receipt Inventory Odoo yang tervalidasi menyinkronkan jumlah penerimaan ke catatan stok harian Gumijus. Receipt yang sama tidak dihitung dua kali; penerimaan untuk catatan yang sudah *Closing* ditolak.
+- **Pemakaian Harian dan Closing (F-05):** menghitung sisa stok, memvalidasi kuantitas, mencegah catatan duplikat, dan mengunci catatan setelah *closing*.
+- **Rekapitulasi Stok per Cabang dan Ekspor (F-06):** menampilkan agregat stok per cabang/bahan serta menyediakan ekspor CSV dan XLSX.
+- **Impor dan Pengolahan Dataset (F-07/F-08):** memvalidasi berkas penjualan, cuaca, stok, dan BoM, kemudian menyiapkan dataset terstruktur.
+- **Prediksi, Rekomendasi, Dashboard, Evaluasi, dan Pelatihan Model (F-09–F-12):** menyediakan alur pendukung estimasi kebutuhan dan pemantauan model sesuai kemampuan modul.
 
-Konfigurasi di repository ini untuk development lokal: kredensial dari `.env`, database tidak membuka port ke host, dan `admin_passwd` (master password database manager) sengaja tidak diset. Untuk deployment, mulai dari `config/odoo.prod.conf.example` (set `admin_passwd`, `list_db = False`, `proxy_mode`, worker, batas memori) dan jangan memakai `--dev`.
+## Perintah Pengembangan
+
+| Keperluan | Perintah |
+|---|---|
+| Menjalankan layanan | `docker compose up -d` |
+| Melihat log Odoo | `docker compose logs -f web` |
+| Menghentikan layanan tanpa menghapus data | `docker compose down` |
+| Menghapus layanan beserta seluruh volume/data | `docker compose down -v` |
+| Memuat ulang layanan setelah perubahan Python | `docker compose restart web` |
+| Upgrade modul | `docker compose run --rm web odoo -d odoo_app -u gumijus_prediction --stop-after-init` |
+| Menjalankan test modul pada database test | `docker compose run --rm web odoo -d odoo_test -i gumijus_prediction --test-enable --test-tags /gumijus_prediction --stop-after-init --without-demo=all` |
+
+Perubahan model/field membutuhkan **upgrade modul**. Perintah `docker compose down -v` menghapus database dan seluruh data lokal.
+
+## Kesimpulan dan Saran
+
+Sistem Informasi Gumijus menggabungkan fitur standar Odoo untuk persediaan dan BoM dengan modul khusus untuk pencatatan stok harian, rekapitulasi, pengolahan data, serta prediksi kebutuhan bahan baku. Sistem menyediakan akun demo untuk menguji pembagian akses berdasarkan peran dan cabang.
+
+Pengembangan berikutnya disarankan mencakup pengujian alur operasional dengan pengguna tiap peran, penambahan tangkapan layar aktual pada setiap langkah panduan, serta validasi dan pencadangan data sebelum sistem digunakan di lingkungan produksi. Akun demo dan kata sandi awal harus diganti sebelum deployment.
+
+## Catatan Tangkapan Layar
+
+Folder `docs/screenshots/` dan gambar-gambar pada tabel di atas perlu dibuat/dilengkapi dengan tangkapan layar aktual dari aplikasi yang dijalankan. Jangan menaruh `.env`, kata sandi pribadi, atau informasi sensitif pada gambar yang dibagikan.
