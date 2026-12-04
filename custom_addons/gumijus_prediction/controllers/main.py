@@ -178,6 +178,34 @@ class GumijusExportController(http.Controller):
             [[self._csv_literal(value) for value in row] for row in rows],
         )
 
+    @http.route('/gumijus/export/evaluasi', type='http', auth='user', methods=['GET'])
+    def export_evaluasi(self, format='csv', ids=None, **kwargs):
+        try:
+            request.env['gumijus.service.evaluasi.model'].periksa_hak_akses_evaluasi()
+            if format not in ('csv', 'xlsx') or not ids:
+                raise ValueError('Format atau cakupan ekspor tidak valid.')
+            selected = {self._record_id(part) for part in ids.split(',')}
+            records = request.env['gumijus.evaluasi'].search([('id', 'in', sorted(selected))]).sorted(
+                lambda row: (row.periode_mulai, row.id_cabang.id, row.id))
+            if set(records.ids) != selected:
+                raise AccessError('Baris ekspor kosong atau tidak dapat dibaca.')
+        except (AccessError, ValueError) as exc:
+            raise Forbidden('Cakupan ekspor tidak tersedia atau tidak diizinkan.') from exc
+
+        header = ['Periode Mulai', 'Periode Selesai', 'Cabang', 'Total Aktual', 'Total Prediksi',
+                  'Variance', 'WAPE (%)', 'Batas (%)', 'Status Model']
+        status = dict(request.env['gumijus.evaluasi']._fields['status_model'].selection)
+        rows = [[
+            rec.periode_mulai.isoformat(), rec.periode_selesai.isoformat(), rec.id_cabang.name or '',
+            rec.total_aktual, rec.total_prediksi, rec.variance, round(rec.nilai_wape, 2),
+            rec.ambang_batas, status.get(rec.status_model, rec.status_model),
+        ] for rec in records]
+        if format == 'xlsx':
+            return self._xlsx_response('evaluasi_akurasi_gumijus.xlsx', header, rows, literal_text=True)
+        return self._csv_response(
+            'evaluasi_akurasi_gumijus.csv', header,
+            [[self._csv_literal(value) for value in row] for row in rows])
+
     @http.route('/gumijus/export/model/<int:training_id>', type='http', auth='user', methods=['GET'])
     def export_model(self, training_id, **kwargs):
         training = request.env['gumijus.pelatihan']

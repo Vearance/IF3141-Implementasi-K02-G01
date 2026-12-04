@@ -1600,10 +1600,13 @@ class GumijusRekomendasi(models.Model):
             for quant in quants:
                 if quant.product_id.id in stok:
                     stok[quant.product_id.id]['stok'] += quant.quantity
+        kurang = {row.id_bahan.id for row in procurement_rows if row.status == 'kurang'}
         stok_ringkas = []
-        for nilai in stok.values():
+        for bahan_key, nilai in stok.items():
             nilai['stok'] = round(nilai['stok'], 2)
-            nilai['status'] = 'Aman' if nilai['stok'] > 0 else 'Kritis'
+            nilai['status'] = (
+                'Kritis' if nilai['stok'] <= 0
+                else 'Perlu Pengadaan' if bahan_key in kurang else 'Aman')
             stok_ringkas.append(nilai)
         stok_ringkas.sort(key=lambda x: x['bahan'])
 
@@ -1628,10 +1631,13 @@ class GumijusRekomendasi(models.Model):
                     'curah_hujan': data.curah_hujan,
                 })
 
-        evaluasi = self.env['gumijus.evaluasi'].search(
-            [('id_cabang', 'in', warehouses.ids)], order='nilai_wape desc')
-        perlu_retrain = any(rec.nilai_wape > rec.ambang_batas for rec in evaluasi)
-        evaluasi_tertinggi = evaluasi[:1]
+        # Status model mengikuti evaluasi terbaru tiap cabang terpilih (konsisten dengan S-13).
+        evaluasi_terbaru = {}
+        for rec in self.env['gumijus.evaluasi'].search(
+                [('id_cabang', 'in', branches.ids)], order='periode_selesai desc, id desc'):
+            evaluasi_terbaru.setdefault(rec.id_cabang.id, rec)
+        perlu_retrain = any(rec.perlu_retrain for rec in evaluasi_terbaru.values())
+        evaluasi_tertinggi = max(evaluasi_terbaru.values(), key=lambda rec: rec.nilai_wape, default=None)
         company = branches.company_id if selected_branch else self.env.company
         active = self.env['gumijus.model.version']._active_record(company)
         model_status = 'Perlu Pelatihan Ulang' if perlu_retrain else 'OK'
@@ -1681,6 +1687,7 @@ class GumijusRekomendasi(models.Model):
             'trend_series': trend,
             'stock_summary': stok_ringkas,
             'weather': cuaca,
+            'branch_count': len(branches),
             'procurement': procurement,
             'model_status': model_status,
             'model_note': (
@@ -1742,6 +1749,41 @@ class GumijusEvaluasi(models.Model):
         for rec in self:
             rec.perlu_retrain = rec.nilai_wape > rec.ambang_batas
             rec.status_model = 'retrain' if rec.perlu_retrain else 'ok'
+
+    def _action_download(self, fmt):
+        self.env['gumijus.service.evaluasi.model'].periksa_hak_akses_evaluasi()
+        if not self or self.exists() != self:
+            raise ValidationError('Pilih setidaknya satu baris evaluasi yang tersedia.')
+        self.check_access_rights('read')
+        self.check_access_rule('read')
+        return {
+            'type': 'ir.actions.act_url', 'target': 'self',
+            'url': '/gumijus/export/evaluasi?format=%s&ids=%s' % (fmt, ','.join(map(str, sorted(self.ids)))),
+        }
+
+    def action_export(self):
+        return self._action_download('csv')
+
+    def action_export_xlsx(self):
+        return self._action_download('xlsx')
+
+
+class GumijusEvaluasiWizard(models.TransientModel):
+    _name = 'gumijus.evaluasi.wizard'
+    _description = 'Hitung Evaluasi Akurasi Model'
+
+    id_cabang = fields.Many2one(
+        'stock.warehouse', string='Cabang', help='Kosongkan untuk mengevaluasi semua cabang.')
+    periode_mulai = fields.Date(string='Periode Mulai', required=True)
+    periode_selesai = fields.Date(string='Periode Selesai', required=True)
+
+    def action_hitung(self):
+        self.ensure_one()
+        hasil = self.env['gumijus.service.evaluasi.model'].evaluasi_akurasi(
+            self.id_cabang.ids, self.periode_mulai, self.periode_selesai)
+        action = self.env['ir.actions.act_window']._for_xml_id('gumijus_prediction.action_evaluasi')
+        action['domain'] = [('id', 'in', hasil.ids)]  # kosong bila data prediksi/aktual belum ada
+        return action
 
 
 class GumijusPelatihan(models.Model):

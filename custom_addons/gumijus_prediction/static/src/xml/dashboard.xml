@@ -69,8 +69,8 @@
                     </div>
                     <div class="gjs-kpi">
                         <div class="gjs-kpi-label">Cabang Termonitor</div>
-                        <div class="gjs-kpi-value"><t t-esc="state.data.weather.length"/></div>
-                        <div class="gjs-kpi-note">indikator cuaca aktif</div>
+                        <div class="gjs-kpi-value"><t t-esc="state.data.branch_count"/></div>
+                        <div class="gjs-kpi-note"><t t-esc="state.data.weather.length"/> dengan indikator cuaca</div>
                     </div>
                 </div>
 
@@ -105,6 +105,7 @@
 
                     <div class="gjs-card gjs-card-narrow">
                         <h4 class="gjs-card-title">Indikator Cuaca</h4>
+                        <p t-if="!state.data.weather.length" class="text-muted">Belum ada data cuaca.</p>
                         <t t-foreach="state.data.weather" t-as="cuaca" t-key="cuaca.cabang">
                             <div class="gjs-weather">
                                 <div class="gjs-weather-head">
@@ -136,13 +137,16 @@
                                 </tr>
                             </thead>
                             <tbody>
+                                <tr t-if="!state.data.stock_summary.length">
+                                    <td colspan="4" class="text-muted text-center">Tidak ada data stok.</td>
+                                </tr>
                                 <t t-foreach="state.data.stock_summary" t-as="stok" t-key="stok.bahan">
                                     <tr>
                                         <td><t t-esc="stok.bahan"/></td>
                                         <td class="text-end"><t t-esc="formatNumber(stok.stok)"/></td>
                                         <td><t t-esc="stok.satuan"/></td>
                                         <td>
-                                            <span t-att-class="'badge ' + (stok.status === 'Aman' ? 'text-bg-success' : 'text-bg-danger')">
+                                            <span t-att-class="'badge ' + (stok.status === 'Aman' ? 'text-bg-success' : (stok.status === 'Kritis' ? 'text-bg-danger' : 'text-bg-warning'))">
                                                 <t t-esc="stok.status"/>
                                             </span>
                                         </td>
@@ -166,6 +170,7 @@
 
                 <div class="gjs-card">
                     <h4 class="gjs-card-title">Tabel Rekomendasi Pengadaan</h4>
+                    <p class="text-muted small">Rekomendasi bersifat pendukung keputusan; keputusan akhir pengadaan tetap menjadi tanggung jawab Penanggung Jawab Operasional (JB-02).</p>
                     <div t-foreach="state.data.publication_coverage" t-as="coverage" t-key="coverage.run_id" class="text-muted">
                         <t t-esc="coverage.branch"/> · <t t-esc="coverage.run"/> (<t t-esc="coverage.version"/>) ·
                         <t t-esc="coverage.date_from"/> s.d. <t t-esc="coverage.date_to"/> · <t t-esc="coverage.days"/> hari
@@ -186,6 +191,9 @@
                             </tr>
                         </thead>
                         <tbody>
+                            <tr t-if="!state.data.procurement.length">
+                                <td colspan="7" class="text-muted text-center">Tidak ada rekomendasi untuk filter ini.</td>
+                            </tr>
                             <t t-foreach="state.data.procurement" t-as="row" t-key="row_index">
                                 <tr>
                                     <td><t t-esc="row.periode"/> <small t-esc="row.source"/></td>

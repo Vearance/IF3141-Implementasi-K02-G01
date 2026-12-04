@@ -497,6 +497,81 @@ class GumijusServiceEvaluasiDanModel(models.AbstractModel):
     _description = 'Layanan Evaluasi dan Model'
 
     @api.model
+    def periksa_hak_akses_evaluasi(self):
+        """Laporan evaluasi hanya untuk JB-01, JB-02, dan JB-05 (UC-06, QR-02)."""
+        user = self.env.user
+        if not self.env.su and not any(user.has_group('gumijus_prediction.' + group) for group in (
+                'group_gumijus_pjo', 'group_gumijus_cofounder', 'group_gumijus_pengembang')):
+            raise AccessError(
+                'Akses ditolak: evaluasi akurasi hanya dapat diakses oleh Co-founder (JB-01), '
+                'Penanggung Jawab Operasional (JB-02), dan Pengembang Model Prediksi (JB-05).')
+
+    @api.model
+    def evaluasi_akurasi(self, cabang_ids, periode_mulai, periode_selesai):
+        """Bandingkan rekomendasi prediksi dengan pemakaian aktual dan simpan hasilnya per cabang (UC-06).
+
+        WAPE = sum|prediksi - aktual| / sum aktual * 100 atas pasangan cabang-bahan-hari
+        (bukan dari total, karena selisih positif dan negatif saling meniadakan pada variance).
+        Cabang tanpa pasangan data atau tanpa pemakaian aktual tidak menghasilkan baris evaluasi.
+        """
+        self.periksa_hak_akses_evaluasi()
+        if not periode_mulai or not periode_selesai or periode_selesai < periode_mulai:
+            raise ValidationError('Periode evaluasi tidak valid.')
+        tanggal = [('tanggal', '>=', periode_mulai), ('tanggal', '<=', periode_selesai)]
+        cabang = [('id_cabang', 'in', list(cabang_ids))] if cabang_ids else []
+
+        # Prediksi: run terverifikasi terbaru untuk setiap cabang-bahan-hari (sama dengan dashboard).
+        prediksi = {}
+        for row in self.env['gumijus.rekomendasi'].sudo().search(
+                [('terkelola', '=', True)] + tanggal + cabang):
+            run = row.prediksi_id
+            key = (row.id_cabang.id, row.tanggal, row.id_bahan.id)
+            rank = (run.as_of or datetime.min, run.id)
+            if run.run_terverifikasi and (key not in prediksi or rank > prediksi[key][0]):
+                qty = row.estimasi_kebutuhan
+                if row.snapshot_uom_id != row.id_bahan.uom_id:  # stok harian memakai satuan produk
+                    qty = row.snapshot_uom_id._compute_quantity(qty, row.id_bahan.uom_id)
+                prediksi[key] = (rank, qty)
+        aktual = {
+            (rec.id_cabang.id, rec.tanggal, rec.id_bahan.id): rec.jml_pakai
+            for rec in self.env['gumijus.stok.harian'].sudo().search(tanggal + cabang)
+        }
+
+        total = {}  # cabang -> [sum prediksi, sum aktual, sum |selisih|, jumlah pasangan]
+        for key, (_rank, qty) in prediksi.items():
+            if key in aktual:
+                row = total.setdefault(key[0], [0.0, 0.0, 0.0, 0])
+                row[0] += qty
+                row[1] += aktual[key]
+                row[2] += abs(qty - aktual[key])
+                row[3] += 1
+
+        evaluasi = self.env['gumijus.evaluasi'].sudo()
+        hasil = evaluasi
+        for cabang_id, (sum_prediksi, sum_aktual, sum_selisih, pasangan) in total.items():
+            if sum_aktual <= 0:
+                continue
+            wh = self.env['stock.warehouse'].browse(cabang_id)
+            vals = {
+                'name': 'Evaluasi Akurasi %s s.d. %s - %s' % (periode_mulai, periode_selesai, wh.name),
+                'total_aktual': sum_aktual,
+                'total_prediksi': sum_prediksi,
+                'nilai_wape': sum_selisih / sum_aktual * 100.0,
+                'catatan': 'WAPE dihitung dari %d pasangan bahan-hari (prediksi vs pemakaian aktual).' % pasangan,
+            }
+            rec = evaluasi.search([
+                ('id_cabang', '=', cabang_id), ('periode_mulai', '=', periode_mulai),
+                ('periode_selesai', '=', periode_selesai)], limit=1)
+            if rec:
+                rec.write(vals)
+            else:
+                rec = evaluasi.create({
+                    **vals, 'id_cabang': cabang_id,
+                    'periode_mulai': periode_mulai, 'periode_selesai': periode_selesai})
+            hasil |= rec
+        return self.env['gumijus.evaluasi'].browse(hasil.ids)
+
+    @api.model
     def hitung_deviasi_dan_wape(self, evaluasi_id):
         evaluasi = self.env['gumijus.evaluasi'].browse(evaluasi_id)
         return {
