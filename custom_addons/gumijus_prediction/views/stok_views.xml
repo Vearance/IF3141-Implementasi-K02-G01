@@ -4,7 +4,7 @@
         <field name="name">product.template.list.bahan.baku</field>
         <field name="model">product.template</field>
         <field name="arch" type="xml">
-            <tree string="Daftar Bahan Baku" create="false" edit="false">
+            <tree string="Daftar Bahan Baku">
                 <field name="default_code" string="Kode"/>
                 <field name="name" string="Nama Bahan Baku"/>
                 <field name="standard_price" string="Harga Pokok" sum="Total Harga Pokok"/>
@@ -19,6 +19,7 @@
         <field name="inherit_id" ref="product.product_template_form_view"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='categ_id']" position="after">
+                <field name="batas_harga"/>
                 <field name="masa_simpan_hari"/>
                 <field name="catatan_penyimpanan"/>
             </xpath>
@@ -31,18 +32,23 @@
         <field name="view_mode">tree,form</field>
         <field name="view_id" ref="view_bahan_baku_list"/>
         <field name="domain">[('categ_id.name', '=', 'Bahan Baku')]</field>
-        <field name="context">{'default_detailed_type': 'product'}</field>
+        <field name="context">{'default_detailed_type': 'product', 'gumijus_bahan_baku': True}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Belum ada bahan baku</p>
             <p>Tambahkan bahan baku beserta satuan, harga pokok, dan masa simpan.</p>
         </field>
     </record>
 
+    <!-- F-05: Pencatatan Pemakaian Harian & Closing (Layar S-06) -->
     <record id="view_stok_harian_list" model="ir.ui.view">
         <field name="name">gumijus.stok.harian.list</field>
         <field name="model">gumijus.stok.harian</field>
         <field name="arch" type="xml">
             <tree string="Pemakaian dan Stok Harian">
+                <header>
+                    <button name="action_closing" type="object"
+                            string="Tandai Closing" class="btn-primary"/>
+                </header>
                 <field name="tanggal"/>
                 <field name="id_cabang"/>
                 <field name="id_bahan"/>
@@ -54,6 +60,9 @@
                 <field name="status_closing" widget="badge"
                        decoration-success="status_closing == 'closing'"
                        decoration-warning="status_closing == 'draft'"/>
+                <field name="tanggal_closing" optional="hide"/>
+                <field name="closed_by_id" optional="hide"/>
+                <field name="catatan" optional="hide"/>
             </tree>
         </field>
     </record>
@@ -66,9 +75,13 @@
                 <header>
                     <button name="action_closing" type="object" string="Tandai Closing"
                             class="btn-primary" invisible="status_closing == 'closing'"/>
+                    <button name="action_buka_closing" type="object" string="Buka Kembali Closing"
+                            groups="gumijus_prediction.group_gumijus_pjo"
+                            invisible="status_closing != 'closing'"/>
                     <field name="status_closing" widget="statusbar" statusbar_visible="draft,closing"/>
                 </header>
                 <sheet>
+                    <field name="is_staf_only" invisible="1"/>
                     <div class="oe_title">
                         <h1>
                             <field name="name" class="text-break"/>
@@ -76,26 +89,73 @@
                     </div>
                     <group>
                         <group>
-                            <field name="tanggal"/>
-                            <field name="id_cabang" options="{'no_create': True}"/>
-                            <field name="id_bahan" options="{'no_create': True}"/>
+                            <field name="tanggal" readonly="status_closing == 'closing'"/>
+                            <field name="id_cabang" options="{'no_create': True}"
+                                   readonly="status_closing == 'closing' or is_staf_only"/>
+                            <field name="id_bahan" options="{'no_create': True}"
+                                   readonly="status_closing == 'closing'"/>
                         </group>
                         <group>
-                            <field name="saldo_awal"/>
-                            <field name="jml_masuk"/>
-                            <field name="jml_pakai"/>
+                            <field name="saldo_awal" readonly="status_closing == 'closing'"/>
+                            <field name="jml_masuk" readonly="1"
+                                   help="Diisi otomatis dari Receipt Inventory yang sudah divalidasi."/>
+                            <field name="jml_pakai" readonly="status_closing == 'closing'"/>
                             <field name="sisa_stok"/>
                             <field name="satuan"/>
                         </group>
                     </group>
-                    <group>
-                        <field name="catatan"/>
+                    <group invisible="status_closing != 'closing'">
+                        <group string="Informasi Closing">
+                            <field name="tanggal_closing" readonly="1"/>
+                            <field name="closed_by_id" readonly="1"/>
+                        </group>
                     </group>
+                    <group>
+                        <field name="catatan" readonly="status_closing == 'closing'"
+                               placeholder="Catatan operasional atau penyesuaian stok harian..."/>
+                    </group>
+                    <div class="alert alert-info" role="alert" invisible="status_closing == 'closing'">
+                        Jumlah Masuk diisi otomatis dari Receipt Inventory yang sudah divalidasi.
+                        Sisa stok dihitung dari <strong>Saldo Awal + Jumlah Masuk - Jumlah Pakai</strong>.
+                        Seluruh nilai kuantitas dan sisa stok wajib tidak negatif (QR-01). Tekan
+                        <strong>Tandai Closing</strong> pada akhir operasional cabang untuk mengunci catatan harian.
+                    </div>
+                    <div class="alert alert-success" role="alert" invisible="status_closing != 'closing'">
+                        Catatan stok harian ini telah berstatus <strong>Closing</strong> dan dikunci agar data
+                        rekapitulasi cabang tetap konsisten.
+                    </div>
                 </sheet>
             </form>
         </field>
     </record>
 
+    <record id="view_stok_harian_search" model="ir.ui.view">
+        <field name="name">gumijus.stok.harian.search</field>
+        <field name="model">gumijus.stok.harian</field>
+        <field name="arch" type="xml">
+            <search string="Cari Stok Harian">
+                <field name="id_bahan"/>
+                <field name="id_cabang"/>
+                <field name="tanggal"/>
+                <field name="catatan"/>
+                <filter name="filter_hari_ini" string="Hari Ini"
+                        domain="[('tanggal', '=', context_today().strftime('%Y-%m-%d'))]"/>
+                <separator/>
+                <filter name="filter_belum_closing" string="Belum Closing"
+                        domain="[('status_closing', '=', 'draft')]"/>
+                <filter name="filter_sudah_closing" string="Sudah Closing"
+                        domain="[('status_closing', '=', 'closing')]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_cabang" string="Cabang" context="{'group_by': 'id_cabang'}"/>
+                    <filter name="group_bahan" string="Bahan Baku" context="{'group_by': 'id_bahan'}"/>
+                    <filter name="group_tanggal" string="Tanggal" context="{'group_by': 'tanggal'}"/>
+                    <filter name="group_status" string="Status Closing" context="{'group_by': 'status_closing'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- F-06: Rekapitulasi Stok per Cabang & Ekspor (Layar S-07) -->
     <record id="view_rekap_stok_list" model="ir.ui.view">
         <field name="name">gumijus.rekap.stok.list</field>
         <field name="model">gumijus.rekap.stok</field>
@@ -103,15 +163,95 @@
             <tree string="Rekapitulasi Stok per Cabang" create="false" edit="false" delete="false">
                 <header>
                     <button name="action_export" type="object"
-                            string="Ekspor Rekapitulasi (CSV)" class="btn-primary"/>
+                            string="Ekspor Rekapitulasi (CSV)" class="btn-primary" display="always"/>
+                    <button name="action_export_xlsx" type="object"
+                            string="Ekspor Rekapitulasi (XLSX)" class="btn-secondary" display="always"/>
                 </header>
                 <field name="id_cabang" string="Cabang"/>
                 <field name="id_bahan" string="Bahan Baku"/>
-                <field name="jml_masuk" sum="Total Masuk"/>
+                <field name="jml_masuk" sum="Total Masuk" readonly="1"/>
                 <field name="jml_pakai" sum="Total Pakai"/>
                 <field name="sisa_stok" sum="Total Sisa Stok"/>
                 <field name="satuan"/>
+                <field name="tanggal_terakhir" optional="show"/>
+                <field name="jumlah_closing" optional="hide"/>
+                <field name="status_stok" widget="badge"
+                       decoration-success="status_stok == 'aman'"
+                       decoration-danger="status_stok == 'habis'"/>
+                <button name="action_lihat_riwayat" type="object"
+                        string="Riwayat Harian" icon="fa-history"/>
             </tree>
+        </field>
+    </record>
+
+    <record id="view_rekap_stok_form" model="ir.ui.view">
+        <field name="name">gumijus.rekap.stok.form</field>
+        <field name="model">gumijus.rekap.stok</field>
+        <field name="arch" type="xml">
+            <form string="Detail Rekapitulasi Stok Cabang" create="false" edit="false" delete="false">
+                <header>
+                    <button name="action_export" type="object"
+                            string="Ekspor Rekapitulasi (CSV)" class="btn-primary"/>
+                    <button name="action_export_xlsx" type="object"
+                            string="Ekspor Rekapitulasi (XLSX)" class="btn-secondary"/>
+                    <button name="action_lihat_riwayat" type="object"
+                            string="Lihat Riwayat Stok Harian"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Identitas Persediaan">
+                            <field name="id_cabang"/>
+                            <field name="id_bahan"/>
+                            <field name="satuan"/>
+                            <field name="status_stok" widget="badge"
+                                   decoration-success="status_stok == 'aman'"
+                                   decoration-danger="status_stok == 'habis'"/>
+                        </group>
+                        <group string="Akumulasi Mutasi &amp; Posisi Stok">
+                            <field name="saldo_awal_terakhir"/>
+                            <field name="jml_masuk"/>
+                            <field name="jml_pakai"/>
+                            <field name="sisa_stok"/>
+                            <field name="tanggal_terakhir"/>
+                            <field name="jumlah_catatan"/>
+                            <field name="jumlah_closing"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_rekap_stok_graph" model="ir.ui.view">
+        <field name="name">gumijus.rekap.stok.graph</field>
+        <field name="model">gumijus.rekap.stok</field>
+        <field name="arch" type="xml">
+            <graph string="Perbandingan Rekapitulasi Stok per Cabang" type="bar">
+                <field name="id_cabang"/>
+                <field name="sisa_stok" type="measure"/>
+                <field name="jml_masuk" type="measure"/>
+                <field name="jml_pakai" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_rekap_stok_search" model="ir.ui.view">
+        <field name="name">gumijus.rekap.stok.search</field>
+        <field name="model">gumijus.rekap.stok</field>
+        <field name="arch" type="xml">
+            <search string="Cari Rekapitulasi Stok">
+                <field name="id_cabang"/>
+                <field name="id_bahan"/>
+                <filter name="filter_stok_aman" string="Stok Tersedia"
+                        domain="[('status_stok', '=', 'aman')]"/>
+                <filter name="filter_stok_habis" string="Stok Habis"
+                        domain="[('status_stok', '=', 'habis')]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_cabang" string="Cabang" context="{'group_by': 'id_cabang'}"/>
+                    <filter name="group_bahan" string="Bahan Baku" context="{'group_by': 'id_bahan'}"/>
+                    <filter name="group_status" string="Status Stok" context="{'group_by': 'status_stok'}"/>
+                </group>
+            </search>
         </field>
     </record>
 
@@ -119,6 +259,7 @@
         <field name="name">Pemakaian dan Stok Harian</field>
         <field name="res_model">gumijus.stok.harian</field>
         <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="view_stok_harian_search"/>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Belum ada catatan stok harian</p>
             <p>Catat penerimaan, pemakaian, dan sisa stok closing per cabang.</p>
@@ -128,6 +269,11 @@
     <record id="action_rekap_stok" model="ir.actions.act_window">
         <field name="name">Rekapitulasi Stok per Cabang</field>
         <field name="res_model">gumijus.rekap.stok</field>
-        <field name="view_mode">tree</field>
+        <field name="view_mode">tree,graph,form</field>
+        <field name="search_view_id" ref="view_rekap_stok_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Belum ada rekapitulasi stok cabang</p>
+            <p>Rekapitulasi akan otomatis terbentuk dari catatan Pemakaian dan Stok Harian per cabang.</p>
+        </field>
     </record>
 </odoo>

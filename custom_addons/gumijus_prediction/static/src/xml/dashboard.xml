@@ -50,13 +50,13 @@
                 <div class="gjs-kpis">
                     <div class="gjs-kpi">
                         <div class="gjs-kpi-label">Estimasi Kebutuhan</div>
-                        <div class="gjs-kpi-value"><t t-esc="formatNumber(total('estimasi'))"/></div>
-                        <div class="gjs-kpi-note">akumulasi periode terpilih</div>
+                        <div class="gjs-kpi-value"><t t-esc="total('estimasi')"/></div>
+                        <div class="gjs-kpi-note"><t t-esc="state.data.totals?.satuan || 'Pilih bahan dengan satuan yang sama'"/></div>
                     </div>
                     <div class="gjs-kpi">
                         <div class="gjs-kpi-label">Rekomendasi Pengadaan</div>
-                        <div class="gjs-kpi-value"><t t-esc="formatNumber(total('rekomendasi'))"/></div>
-                        <div class="gjs-kpi-note">tidak pernah bernilai negatif</div>
+                        <div class="gjs-kpi-value"><t t-esc="total('rekomendasi')"/></div>
+                        <div class="gjs-kpi-note"><t t-esc="state.data.totals?.satuan || 'Pilih bahan dengan satuan yang sama'"/></div>
                     </div>
                     <div class="gjs-kpi">
                         <div class="gjs-kpi-label">Status Model</div>
@@ -65,23 +65,24 @@
                                 <t t-esc="state.data.model_status"/>
                             </span>
                         </div>
-                        <div class="gjs-kpi-note">versi <t t-esc="state.data.model_version"/></div>
+                        <div class="gjs-kpi-note"><t t-esc="state.data.model_version"/></div>
                     </div>
                     <div class="gjs-kpi">
                         <div class="gjs-kpi-label">Cabang Termonitor</div>
-                        <div class="gjs-kpi-value"><t t-esc="state.data.weather.length"/></div>
-                        <div class="gjs-kpi-note">indikator cuaca aktif</div>
+                        <div class="gjs-kpi-value"><t t-esc="state.data.branch_count"/></div>
+                        <div class="gjs-kpi-note"><t t-esc="state.data.weather.length"/> dengan indikator cuaca</div>
                     </div>
                 </div>
 
                 <div class="gjs-grid">
                     <div class="gjs-card gjs-card-wide">
                         <h4 class="gjs-card-title">Tren Estimasi Kebutuhan per Cabang</h4>
-                        <svg viewBox="0 0 600 220" class="gjs-chart">
+                        <p t-if="!state.data.trend_series.length" class="text-muted">Pilih satu bahan dengan satuan yang konsisten untuk menampilkan tren.</p>
+                        <svg t-if="state.data.trend_series.length" viewBox="0 0 600 220" class="gjs-chart">
                             <line x1="46" y1="190" x2="590" y2="190" stroke="#cfd8dc" stroke-width="1"/>
                             <line x1="46" y1="18" x2="46" y2="190" stroke="#cfd8dc" stroke-width="1"/>
                             <t t-foreach="state.data.trend_labels" t-as="label" t-key="label_index">
-                                <text t-att-x="46 + (544 * label_index / (state.data.trend_labels.length - 1))"
+                                <text t-att-x="46 + (544 * label_index / Math.max(1, state.data.trend_labels.length - 1))"
                                       y="210" text-anchor="middle" class="gjs-axis" t-esc="label"/>
                             </t>
                             <t t-foreach="state.data.trend_series" t-as="series" t-key="series.cabang">
@@ -104,6 +105,7 @@
 
                     <div class="gjs-card gjs-card-narrow">
                         <h4 class="gjs-card-title">Indikator Cuaca</h4>
+                        <p t-if="!state.data.weather.length" class="text-muted">Belum ada data cuaca.</p>
                         <t t-foreach="state.data.weather" t-as="cuaca" t-key="cuaca.cabang">
                             <div class="gjs-weather">
                                 <div class="gjs-weather-head">
@@ -135,13 +137,16 @@
                                 </tr>
                             </thead>
                             <tbody>
+                                <tr t-if="!state.data.stock_summary.length">
+                                    <td colspan="4" class="text-muted text-center">Tidak ada data stok.</td>
+                                </tr>
                                 <t t-foreach="state.data.stock_summary" t-as="stok" t-key="stok.bahan">
                                     <tr>
                                         <td><t t-esc="stok.bahan"/></td>
                                         <td class="text-end"><t t-esc="formatNumber(stok.stok)"/></td>
                                         <td><t t-esc="stok.satuan"/></td>
                                         <td>
-                                            <span t-att-class="'badge ' + (stok.status === 'Aman' ? 'text-bg-success' : 'text-bg-danger')">
+                                            <span t-att-class="'badge ' + (stok.status === 'Aman' ? 'text-bg-success' : (stok.status === 'Kritis' ? 'text-bg-danger' : 'text-bg-warning'))">
                                                 <t t-esc="stok.status"/>
                                             </span>
                                         </td>
@@ -165,6 +170,14 @@
 
                 <div class="gjs-card">
                     <h4 class="gjs-card-title">Tabel Rekomendasi Pengadaan</h4>
+                    <p class="text-muted small">Rekomendasi bersifat pendukung keputusan; keputusan akhir pengadaan tetap menjadi tanggung jawab Penanggung Jawab Operasional (JB-02).</p>
+                    <div t-foreach="state.data.publication_coverage" t-as="coverage" t-key="coverage.run_id" class="text-muted">
+                        <t t-esc="coverage.branch"/> · <t t-esc="coverage.run"/> (<t t-esc="coverage.version"/>) ·
+                        <t t-esc="coverage.date_from"/> s.d. <t t-esc="coverage.date_to"/> · <t t-esc="coverage.days"/> hari
+                    </div>
+                    <p t-if="state.data.procurement_count > state.data.procurement.length" class="text-muted">
+                        Menampilkan <t t-esc="state.data.procurement.length"/> dari <t t-esc="state.data.procurement_count"/> baris.
+                    </p>
                     <table class="table table-sm table-hover gjs-table">
                         <thead>
                             <tr>
@@ -178,9 +191,12 @@
                             </tr>
                         </thead>
                         <tbody>
+                            <tr t-if="!state.data.procurement.length">
+                                <td colspan="7" class="text-muted text-center">Tidak ada rekomendasi untuk filter ini.</td>
+                            </tr>
                             <t t-foreach="state.data.procurement" t-as="row" t-key="row_index">
                                 <tr>
-                                    <td><t t-esc="row.periode"/></td>
+                                    <td><t t-esc="row.periode"/> <small t-esc="row.source"/></td>
                                     <td><t t-esc="row.cabang"/></td>
                                     <td><t t-esc="row.bahan"/></td>
                                     <td class="text-end"><t t-esc="formatNumber(row.estimasi)"/></td>

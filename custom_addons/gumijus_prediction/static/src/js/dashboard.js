@@ -86,7 +86,7 @@ export class GumijusDashboard extends Component {
         if (!this.state.data) {
             return 0;
         }
-        return this.state.data.procurement.reduce((acc, row) => acc + (row[key] || 0), 0);
+        return this.state.data.totals ? this.formatNumber(this.state.data.totals[key]) : "—";
     }
 
     formatNumber(value) {

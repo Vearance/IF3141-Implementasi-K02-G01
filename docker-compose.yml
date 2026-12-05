@@ -14,7 +14,8 @@ services:
       retries: 10
 
   web:
-    image: odoo:17
+    image: gumijus-odoo:17
+    build: .
     depends_on:
       db:
         condition: service_healthy

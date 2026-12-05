@@ -1,5 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <record id="view_evaluasi_wizard_form" model="ir.ui.view">
+        <field name="name">gumijus.evaluasi.wizard.form</field>
+        <field name="model">gumijus.evaluasi.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Hitung Evaluasi Akurasi">
+                <group>
+                    <field name="id_cabang" options="{'no_create': True}"/>
+                    <field name="periode_mulai"/>
+                    <field name="periode_selesai"/>
+                </group>
+                <div class="text-muted">
+                    WAPE dihitung dari rekomendasi prediksi terverifikasi dan pemakaian aktual (stok harian)
+                    per bahan baku per hari pada periode terpilih.
+                </div>
+                <footer>
+                    <button name="action_hitung" type="object" string="Hitung" class="btn-primary"/>
+                    <button string="Batal" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_evaluasi_wizard" model="ir.actions.act_window">
+        <field name="name">Hitung Evaluasi Akurasi</field>
+        <field name="res_model">gumijus.evaluasi.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
     <record id="view_evaluasi_list" model="ir.ui.view">
         <field name="name">gumijus.evaluasi.list</field>
         <field name="model">gumijus.evaluasi</field>
@@ -7,6 +36,10 @@
             <tree string="Laporan Evaluasi Akurasi" create="false" edit="false"
                   decoration-danger="status_model == 'retrain'"
                   decoration-success="status_model == 'ok'">
+                <header>
+                    <button name="action_export" type="object" string="Ekspor Evaluasi (CSV)"/>
+                    <button name="action_export_xlsx" type="object" string="Ekspor Evaluasi (XLSX)"/>
+                </header>
                 <field name="periode_mulai" string="Mulai"/>
                 <field name="periode_selesai" string="Selesai"/>
                 <field name="id_cabang"/>
@@ -15,7 +48,7 @@
                 <field name="variance" string="Variance" sum="Total Variance"/>
                 <field name="nilai_wape" string="WAPE (%)"/>
                 <field name="ambang_batas" string="Batas (%)"/>
-                <field name="perlu_retrain" invisible="1"/>
+                <field name="perlu_retrain" column_invisible="1"/>
                 <field name="status_model" widget="badge"
                        decoration-danger="status_model == 'retrain'"
                        decoration-success="status_model == 'ok'"/>
@@ -29,8 +62,10 @@
         <field name="arch" type="xml">
             <graph string="Deviasi Prediksi dan WAPE per Cabang" type="bar">
                 <field name="id_cabang"/>
-                <field name="variance" type="measure"/>
+                <field name="total_aktual" type="measure"/>
+                <field name="total_prediksi" type="measure"/>
                 <field name="nilai_wape" type="measure"/>
+                <field name="variance" type="measure"/>
             </graph>
         </field>
     </record>
@@ -67,13 +102,30 @@
         </field>
     </record>
 
+    <record id="view_evaluasi_search" model="ir.ui.view">
+        <field name="name">gumijus.evaluasi.search</field>
+        <field name="model">gumijus.evaluasi</field>
+        <field name="arch" type="xml">
+            <search string="Evaluasi Akurasi">
+                <field name="id_cabang"/>
+                <field name="periode"/>
+                <filter name="retrain" string="Perlu Pelatihan Ulang" domain="[('status_model', '=', 'retrain')]"/>
+                <filter name="ok" string="OK" domain="[('status_model', '=', 'ok')]"/>
+                <group expand="0" string="Kelompokkan">
+                    <filter name="group_cabang" string="Cabang" context="{'group_by': 'id_cabang'}"/>
+                    <filter name="group_periode" string="Periode" context="{'group_by': 'periode'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
     <record id="action_evaluasi" model="ir.actions.act_window">
         <field name="name">Evaluasi Akurasi Model</field>
         <field name="res_model">gumijus.evaluasi</field>
         <field name="view_mode">tree,graph,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Belum ada evaluasi akurasi</p>
-            <p>Bandingkan hasil prediksi dengan stok aktual dan periksa WAPE per cabang.</p>
+            <p>Gunakan menu Hitung Evaluasi untuk membandingkan prediksi dengan pemakaian aktual dan memeriksa WAPE per cabang.</p>
         </field>
     </record>
 
@@ -103,43 +155,68 @@
             <form string="Pelatihan Ulang Model">
                 <header>
                     <button name="action_latih" type="object" string="Latih Ulang Model"
-                            class="btn-primary"/>
-                    <button name="action_simpan_versi" type="object"
-                            string="Simpan Versi Model"/>
-                    <field name="status" widget="statusbar" statusbar_visible="draft,selesai"/>
+                            class="btn-primary" invisible="status != 'draft'"
+                            groups="gumijus_prediction.group_gumijus_pengembang"/>
+                    <button name="action_simpan_versi" type="object" string="Simpan Versi Model"
+                            invisible="status != 'diuji'" groups="gumijus_prediction.group_gumijus_pengembang"/>
+                    <button name="action_export_model" type="object" string="Unduh Parameter Model"
+                            invisible="not model_version_id"
+                            groups="gumijus_prediction.group_gumijus_pengembang"/>
+                    <field name="status" widget="statusbar" statusbar_visible="draft,diuji,ditolak,selesai"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
-                        <h1><field name="name" placeholder="Nama pelatihan"/></h1>
+                        <h1><field name="name" readonly="status != 'draft'"/></h1>
                     </div>
                     <group>
                         <group>
-                            <field name="tanggal"/>
-                            <field name="periode_data"/>
-                            <field name="versi_model"/>
+                            <field name="tanggal_mulai" readonly="status != 'draft'"/>
+                            <field name="tanggal_selesai" readonly="status != 'draft'"/>
+                            <field name="kalender_operasi" readonly="status != 'draft'"
+                                   placeholder="YYYY-MM-DD, satu tanggal per baris"/>
+                            <field name="weather_import_ids" widget="many2many_tags"
+                                   domain="[('jenis_berkas', '=', 'cuaca'), ('status', '=', 'valid')]"
+                                   options="{'no_create': True}" readonly="status != 'draft'"
+                                   groups="gumijus_prediction.group_gumijus_pengembang"/>
+                            <field name="roster_preview"/>
                         </group>
                         <group>
-                            <field name="split_train"/>
-                            <field name="split_test"/>
-                            <field name="total_data"/>
+                            <field name="versi_model" readonly="status != 'draft'"/>
+                            <field name="versi_aktif"/>
+                            <field name="periode_data" readonly="1" invisible="status == 'draft'"/>
+                            <field name="tanggal" readonly="1"/>
+                            <field name="split_train" readonly="1"/>
+                            <field name="split_test" readonly="1"/>
+                            <field name="total_data" readonly="1"/>
+                            <field name="jumlah_latih" readonly="1"/>
+                            <field name="jumlah_uji" readonly="1"/>
+                            <field name="tanggal_cutoff" readonly="1"/>
                         </group>
                     </group>
-                    <group string="WAPE per Cabang pada Data Uji (20%)">
-                        <field name="line_ids" nolabel="1">
-                            <tree editable="bottom">
-                                <field name="id_cabang"/>
-                                <field name="nilai_wape" string="WAPE (%)"/>
-                                <field name="ambang_batas" string="Batas (%)"/>
-                                <field name="status" widget="badge"
-                                       decoration-danger="status == 'retrain'"
-                                       decoration-success="status == 'ok'"/>
-                            </tree>
-                        </field>
+                    <group invisible="not alasan_penolakan">
+                        <field name="alasan_penolakan" readonly="1"/>
                     </group>
-                    <div class="alert alert-info" role="alert">
-                        Data dipisah secara kronologis: 80% data latih dan 20% data uji.
-                        Status perlu pelatihan ulang diberikan jika WAPE melebihi ambang 25%.
+                    <field name="model_version_id" invisible="1"
+                           groups="gumijus_prediction.group_gumijus_pengembang"/>
+                    <div class="text-muted" invisible="status == 'draft'">
+                        WAPE holdout memakai data uji kronologis. Evaluasi sintetis tidak mengukur akurasi produksi (F-11).
                     </div>
+                    <separator string="WAPE Holdout per Cabang (20%)"/>
+                    <field name="line_ids" readonly="1">
+                        <tree create="0" edit="0" delete="0">
+                            <field name="id_cabang"/>
+                            <field name="dihitung" column_invisible="True"/>
+                            <field name="terukur" column_invisible="True"/>
+                            <field name="sales_terukur" column_invisible="True"/>
+                            <field name="nilai_wape" invisible="dihitung and not terukur" string="WAPE Bahan (%)"/>
+                            <field name="sales_wape" invisible="not sales_terukur"/>
+                            <field name="ambang_batas"/>
+                            <field name="status" widget="badge"
+                                   decoration-danger="status in ('retrain', 'tidak_terukur')"
+                                   decoration-success="status == 'ok'"/>
+                            <field name="alasan"/>
+                        </tree>
+                    </field>
                 </sheet>
             </form>
         </field>

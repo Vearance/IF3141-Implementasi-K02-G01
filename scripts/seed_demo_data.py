@@ -2,6 +2,7 @@ import base64
 import csv
 import io
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 # ---------------------------------------------------------------- company & language
 admin = env.ref('base.user_admin')
@@ -9,7 +10,11 @@ lang_code = 'id_ID' if env['res.lang'].search([('code', '=', 'id_ID'), ('active'
 admin.write({'lang': lang_code, 'password': 'admin'})
 idr = env.ref('base.IDR', raise_if_not_found=False)
 company = env.company
-company.write({'name': 'Gumijus'})
+logo_path = Path('/mnt/extras-addons/gumijus_prediction/static/src/img/gumijus_logo.png')
+company_vals = {'name': 'Gumijus'}
+if logo_path.exists():
+    company_vals['logo'] = base64.b64encode(logo_path.read_bytes()).decode('ascii')
+company.write(company_vals)
 if idr and company.currency_id != idr:
     try:
         company.write({'currency_id': idr.id})
@@ -271,7 +276,7 @@ for wh_idx, wh in enumerate(warehouses):
                 'catatan': 'Closing harian cabang %s' % wh.name if day == date(2026, 11, 6) else False,
             }
             if rec:
-                rec.write(vals)
+                rec.with_context(gumijus_allow_closing_transition=True).write(vals)
             else:
                 env['gumijus.stok.harian'].create(vals)
 
@@ -564,6 +569,12 @@ def ensure_user(login, name, groups, cabang=False):
 
 ensure_user('staf_tubagus', 'Staf Cabang Tubagus Ismail (JB-04)',
             ['base.group_user', 'stock.group_stock_user', 'gumijus_prediction.group_gumijus_staf'], wh_tubagus)
+ensure_user('staf_sukajadi', 'Staf Cabang Sukajadi (JB-04)',
+            ['base.group_user', 'stock.group_stock_user', 'gumijus_prediction.group_gumijus_staf'], wh_sukajadi)
+ensure_user('staf_buahbatu', 'Staf Cabang Buah Batu (JB-04)',
+            ['base.group_user', 'stock.group_stock_user', 'gumijus_prediction.group_gumijus_staf'], wh_buah)
+ensure_user('staf_gegerkalong', 'Staf Cabang Gegerkalong (JB-04)',
+            ['base.group_user', 'stock.group_stock_user', 'gumijus_prediction.group_gumijus_staf'], wh_geger)
 ensure_user('pjo', 'Penanggung Jawab Operasional (JB-02)',
             ['base.group_user', 'stock.group_stock_manager', 'mrp.group_mrp_manager',
              'gumijus_prediction.group_gumijus_pjo'])
